@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(which python3:*)",
+      "Bash(tail:*)",
+      "Bash(pio run:*)",
+      "Bash(timeout 8 pio device:*)",
+      "Bash(gtimeout 8:*)",
+      "Bash(python3:*)",
+      "Bash(strings:*)",
+      "Bash(lsof:*)",
+      "Bash(true:*)",
+      "Bash(sleep:*)",
+      "Bash(echo Cleared ports:*)",
+      "Bash(kill 24081:*)",
+      "Bash(xargs kill -9 sleep 1 pio run --target upload)",
+      "Bash(kill:*)",
+      "Bash(osascript:*)",
+      "Bash(open:*)",
+      "Bash(ls:*)",
+      "Bash(sleep 4:*)",
+      "Bash(git config user.email \"orion-hoch@users.noreply.github.com\" && git config user.name \"orion-hoch\" && git add . && git commit -m \"Initial commit: ESPHand VR glove firmware, server, and web games\" && git branch -M main && git push -u origin main 2>&1)"
+    ]
+  }
+}

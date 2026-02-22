@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HandRehab — Breathing Exercise</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:       #f0f8ff;
+      --card:     #ffffff;
+      --border:   #d6eaf8;
+      --blue:     #3b9eca;
+      --blue-lt:  #7ec8e3;
+      --purple:   #8b6fb5;
+      --purple-lt:#c5aee0;
+      --green:    #2ea87e;
+      --gray:     #b0c4d8;
+      --text:     #2c3e50;
+      --text-lt:  #7f9ab5;
+      --shadow:   rgba(60,120,180,0.10);
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+      background: var(--bg);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ── Top bar ── */
+    #topbar {
+      width: 100%;
+      max-width: 700px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 24px 0;
+    }
+
+    .wordmark {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--blue);
+      text-transform: uppercase;
+    }
+
+    .conn-status {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-lt);
+    }
+
+    .dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: #c8d8e8;
+      transition: background 0.4s;
+    }
+    .dot.live { background: #34c759; box-shadow: 0 0 0 3px rgba(52,199,89,0.2); }
+    .dot.error { background: #ff3b30; }
+
+    /* ── Screens ── */
+    .screen {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      max-width: 700px;
+      padding: 32px 16px 48px;
+      gap: 24px;
+    }
+    .screen.active { display: flex; }
+
+    /* ── Cards ── */
+    .card {
+      background: var(--card);
+      border-radius: 24px;
+      border: 1.5px solid var(--border);
+      box-shadow: 0 2px 12px var(--shadow);
+      padding: 32px 36px;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .card-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.10em;
+      text-transform: uppercase;
+      color: var(--text-lt);
+    }
+
+    .card-body {
+      font-size: 17px;
+      color: var(--text);
+      text-align: center;
+      line-height: 1.55;
+    }
+
+    /* ── Buttons ── */
+    .btn {
+      display: inline-block;
+      padding: 12px 32px;
+      border-radius: 100px;
+      border: none;
+      cursor: pointer;
+      font-size: 15px;
+      font-weight: 600;
+      transition: transform 0.1s, box-shadow 0.1s, opacity 0.2s;
+    }
+    .btn:active { transform: scale(0.97); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--blue), #2980b9);
+      color: white;
+      box-shadow: 0 4px 16px rgba(59,158,202,0.35);
+    }
+    .btn-primary:hover { box-shadow: 0 6px 20px rgba(59,158,202,0.45); }
+
+    .btn-secondary {
+      background: var(--bg);
+      border: 1.5px solid var(--border);
+      color: var(--text-lt);
+    }
+    .btn-secondary:hover { border-color: var(--blue-lt); color: var(--blue); }
+
+    .btn-row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    /* ── SVG Hand illustrations ── */
+    .hand-container {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 220px;
+    }
+
+    /* Pulsing ring animation for calibration hand */
+    @keyframes hand-pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.7; }
+    }
+    .hand-anim { animation: hand-pulse 2s ease-in-out infinite; }
+
+    /* ── Calibration progress ── */
+    .cal-step-label {
+      font-size: 22px;
+      font-weight: 300;
+      color: var(--text);
+      text-align: center;
+    }
+    .cal-hint {
+      font-size: 14px;
+      color: var(--text-lt);
+      text-align: center;
+    }
+
+    .button-listen-indicator {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #eaf5fb;
+      border: 1.5px solid #b8dff0;
+      border-radius: 100px;
+      padding: 10px 22px;
+      font-size: 14px;
+      color: var(--blue);
+      font-weight: 600;
+    }
+    .button-listen-indicator .dot-blue {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--blue);
+      animation: blink 1s ease-in-out infinite;
+    }
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.25; }
+    }
+
+    /* ── Calibration success ── */
+    @keyframes pop-in {
+      0%   { transform: scale(0.6); opacity: 0; }
+      70%  { transform: scale(1.1); opacity: 1; }
+      100% { transform: scale(1); }
+    }
+    .cal-success-icon {
+      font-size: 56px;
+      animation: pop-in 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+    }
+    .cal-success-text {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--green);
+    }
+
+    /* ── Game screen ── */
+    #game-screen {
+      flex-direction: column;
+      min-height: calc(100vh - 70px);
+      justify-content: flex-start;
+    }
+
+    /* ── Breathing circle section ── */
+    #breath-section {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+    }
+
+    #breath-canvas-wrap {
+      position: relative;
+      width: 280px;
+      height: 280px;
+    }
+
+    #breath-svg {
+      width: 280px;
+      height: 280px;
+      overflow: visible;
+    }
+
+    /* ── Instructions above circle ── */
+    #breath-instruction {
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--text-lt);
+      text-align: center;
+      min-height: 24px;
+      transition: color 0.5s;
+    }
+    #breath-instruction.match { color: var(--green); }
+
+    /* ── Stats row ── */
+    #stats-row {
+      display: flex;
+      gap: 20px;
+      width: 100%;
+      max-width: 540px;
+    }
+
+    .stat-card {
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      border-radius: 20px;
+      box-shadow: 0 2px 10px var(--shadow);
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 18px 12px 14px;
+      gap: 4px;
+    }
+
+    .stat-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.10em;
+      text-transform: uppercase;
+      color: var(--text-lt);
+    }
+
+    .stat-value {
+      font-size: 36px;
+      font-weight: 200;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.1;
+    }
+
+    .stat-value.highlight { color: var(--blue); }
+
+    .stat-sub {
+      font-size: 12px;
+      color: var(--text-lt);
+    }
+
+    /* ── Encouraging message ── */
+    #encourage-msg {
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--green);
+      min-height: 28px;
+      text-align: center;
+      transition: opacity 0.4s;
+    }
+    #encourage-msg.fade-out { opacity: 0; }
+
+    /* ── Finger gauges ── */
+    #gauges-section {
+      width: 100%;
+      max-width: 540px;
+      display: flex;
+      gap: 20px;
+    }
+
+    .gauge-card {
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      border-radius: 20px;
+      box-shadow: 0 2px 10px var(--shadow);
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px 16px 16px;
+      gap: 10px;
+    }
+
+    .gauge-title {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.10em;
+      text-transform: uppercase;
+    }
+    .gauge-title.blue   { color: var(--blue); }
+    .gauge-title.purple { color: var(--purple); }
+
+    .gauge-svg-wrap {
+      position: relative;
+      width: 130px;
+      height: 130px;
+    }
+
+    .gauge-pct {
+      font-size: 24px;
+      font-weight: 300;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ── Pause overlay ── */
+    #pause-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(240,248,255,0.90);
+      backdrop-filter: blur(6px);
+      z-index: 100;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+    }
+    #pause-overlay.visible { display: flex; }
+    #pause-overlay .pause-icon {
+      font-size: 52px;
+      color: var(--blue);
+    }
+    #pause-overlay .pause-text {
+      font-size: 26px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    #pause-overlay .pause-hint {
+      font-size: 14px;
+      color: var(--text-lt);
+    }
+
+    /* ── Responsive ── */
+    @media (max-width: 480px) {
+      #stats-row { flex-direction: column; }
+      #gauges-section { flex-direction: column; }
+      .card { padding: 24px 20px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Top bar (visible on all screens) -->
+<div id="topbar">
+  <span class="wordmark">HandRehab</span>
+  <div class="conn-status">
+    <div class="dot" id="conn-dot"></div>
+    <span id="conn-text">Connecting…</span>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     SCREEN 0: Welcome / Previous calibration check
+═══════════════════════════════════════════════════════ -->
+<div class="screen active" id="welcome-screen">
+  <div class="card" style="max-width:480px;">
+    <div class="card-title">Hand Rehabilitation</div>
+    <div class="card-body">
+      Guided breathing exercise to improve<br>range of motion and reduce stiffness.
+    </div>
+    <div id="prev-cal-section" style="display:none; flex-direction:column; align-items:center; gap:12px; width:100%;">
+      <div style="font-size:13px; color:var(--green); font-weight:600;">
+        ✓ Previous calibration found
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="usePrevCalibration()">Use Previous</button>
+        <button class="btn btn-secondary" onclick="startCalibration()">Recalibrate</button>
+      </div>
+    </div>
+    <div id="no-cal-section">
+      <button class="btn btn-primary" onclick="startCalibration()">Get Started</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     SCREEN 1: Connect glove
+═══════════════════════════════════════════════════════ -->
+<div class="screen" id="connect-screen">
+  <div class="card" style="max-width:480px;">
+    <div class="card-title">Step 0 of 2 — Connect</div>
+    <div style="font-size:48px;">🤲</div>
+    <div class="card-body">
+      Put on your ESPHand glove and make sure<br>it is powered on.
+    </div>
+    <div class="conn-status" style="font-size:14px;" id="connect-ws-status">
+      <div class="dot" id="connect-dot"></div>
+      <span id="connect-ws-text">Waiting for connection…</span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     SCREEN 2: Calibration Step 1 — Open hand
+═══════════════════════════════════════════════════════ -->
+<div class="screen" id="cal-open-screen">
+  <div class="card" style="max-width:480px;">
+    <div class="card-title">Step 1 of 2 — Open Hand</div>
+    <div class="cal-step-label">Open your hand completely flat</div>
+
+    <div class="cal-hint">Hold your hand still with fingers spread</div>
+    <div class="button-listen-indicator">
+      <div class="dot-blue"></div>
+      Press the glove button to confirm
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     SCREEN 3: Calibration Step 2 — Closed fist
+═══════════════════════════════════════════════════════ -->
+<div class="screen" id="cal-close-screen">
+  <div class="card" style="max-width:480px;">
+    <div class="card-title">Step 2 of 2 — Close Fist</div>
+    <div class="cal-step-label">Close your hand into a tight fist</div>
+
+    <div class="cal-hint">Squeeze as tightly as comfortable</div>
+    <div class="button-listen-indicator">
+      <div class="dot-blue"></div>
+      Press the glove button to confirm
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     SCREEN 4: Calibration success
+═══════════════════════════════════════════════════════ -->
+<div class="screen" id="cal-success-screen">
+  <div class="card" style="max-width:400px;">
+    <div class="cal-success-icon">✓</div>
+    <div class="cal-success-text">Calibrated!</div>
+    <div class="card-body" style="color:var(--text-lt);">Starting exercise…</div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     SCREEN 5: Game
+═══════════════════════════════════════════════════════ -->
+<div class="screen" id="game-screen">
+
+  <!-- Breathing circle -->
+  <div id="breath-section">
+    <div id="breath-instruction">Open your hand…</div>
+    <div id="breath-canvas-wrap">
+      <!-- SVG-based breathing circle -->
+      <svg id="breath-svg" viewBox="-140 -140 280 280">
+        <!-- Outer target ring (gray) -->
+        <circle id="target-ring" cx="0" cy="0" r="90" fill="none"
+                stroke="#d6eaf8" stroke-width="14"/>
+        <!-- Inner player ring (colored) -->
+        <circle id="player-ring" cx="0" cy="0" r="80" fill="none"
+                stroke="#3b9eca" stroke-width="14" stroke-linecap="round"/>
+        <!-- Center fill circle (subtle) -->
+        <circle id="center-fill" cx="0" cy="0" r="68" fill="rgba(59,158,202,0.08)"/>
+        <!-- Center label -->
+        <text x="0" y="-8" text-anchor="middle"
+              style="font:600 11px -apple-system,sans-serif; fill:#b0c4d8; letter-spacing:0.08em">
+          BREATHE
+        </text>
+        <text id="breath-pct-text" x="0" y="16" text-anchor="middle"
+              style="font:300 26px -apple-system,sans-serif; fill:#3b9eca; font-variant-numeric:tabular-nums">
+          —
+        </text>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Stats row -->
+  <div id="stats-row">
+    <div class="stat-card">
+      <div class="stat-label">Reps</div>
+      <div class="stat-value" id="rep-count">0</div>
+      <div class="stat-sub">completed</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Match Score</div>
+      <div class="stat-value highlight" id="match-score">—</div>
+      <div class="stat-sub">this rep</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Cycle</div>
+      <div class="stat-value" id="cycle-time">6s</div>
+      <div class="stat-sub">period</div>
+    </div>
+  </div>
+
+  <div id="encourage-msg">Get ready!</div>
+
+  <!-- Finger gauges -->
+  <div id="gauges-section">
+    <!-- Index gauge -->
+    <div class="gauge-card">
+      <div class="gauge-title blue">Index Finger</div>
+      <svg viewBox="-65 -65 130 130" width="130" height="130">
+        <circle r="52" fill="none" stroke="#d6eaf8" stroke-width="9"/>
+        <circle cx="0" cy="-52" r="4" fill="#b0c4d8"/>
+        <path id="gauge-arc-1" fill="none" stroke="#3b9eca" stroke-width="9" stroke-linecap="round" d=""/>
+        <circle id="gauge-needle-1" cx="0" cy="-52" r="6.5" fill="#3b9eca"/>
+        <text id="gauge-text-1" x="0" y="6" text-anchor="middle"
+              style="font:300 18px -apple-system,sans-serif; fill:#2c3e50; font-variant-numeric:tabular-nums">
+          —
+        </text>
+      </svg>
+      <div class="gauge-pct" id="gauge-pct-1">—</div>
+    </div>
+    <!-- Middle gauge -->
+    <div class="gauge-card">
+      <div class="gauge-title purple">Middle Finger</div>
+      <svg viewBox="-65 -65 130 130" width="130" height="130">
+        <circle r="52" fill="none" stroke="#ede4f8" stroke-width="9"/>
+        <circle cx="0" cy="-52" r="4" fill="#c5aee0"/>
+        <path id="gauge-arc-2" fill="none" stroke="#8b6fb5" stroke-width="9" stroke-linecap="round" d=""/>
+        <circle id="gauge-needle-2" cx="0" cy="-52" r="6.5" fill="#8b6fb5"/>
+        <text id="gauge-text-2" x="0" y="6" text-anchor="middle"
+              style="font:300 18px -apple-system,sans-serif; fill:#2c3e50; font-variant-numeric:tabular-nums">
+          —
+        </text>
+      </svg>
+      <div class="gauge-pct" id="gauge-pct-2">—</div>
+    </div>
+  </div>
+
+  <!-- Pause hint -->
+  <div style="font-size:12px; color:var(--text-lt); text-align:center; margin-top:8px;">
+    Press the glove button to pause / resume
+  </div>
+</div>
+
+<!-- Pause overlay -->
+<div id="pause-overlay">
+  <div class="pause-icon">⏸</div>
+  <div class="pause-text">Paused</div>
+  <div class="pause-hint">Press the glove button to resume</div>
+</div>
+
+
+<script>
+// ══════════════════════════════════════════════════════════════════════════════
+//  ESPHand — HandRehab Breathing Exercise
+//  arthritis.html
+// ══════════════════════════════════════════════════════════════════════════════
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+const WS_URL         = 'ws://localhost:8765';
+const CAL_KEY        = 'esphand_cal';
+const CYCLE_MS       = 6000;       // 6-second breathing cycle
+const GAUGE_R        = 52;         // must match SVG circle r values
+const BREATH_R_MIN   = 54;         // inner ring min radius (closed fist)
+const BREATH_R_MAX   = 108;        // inner ring max radius (open hand)
+const MATCH_THRESHOLD = 0.18;      // within 18% = "good match"
+const GLOW_THRESHOLD  = 0.10;      // within 10% = glow green
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let ws          = null;
+let wsLive      = false;
+
+let curE1       = 0;   // raw encoder 1
+let curE2       = 0;   // raw encoder 2
+let curButton   = 1;   // 1 = released (active low)
+let prevButton  = 1;
+
+let cal         = null;  // {e1Open, e1Closed, e2Open, e2Closed}
+let calStep     = 0;     // 0=waiting, 1=open captured, 2=done
+let calE1Open   = 0;
+let calE2Open   = 0;
+let hasData     = false;
+
+let gameRunning = false;
+let paused      = false;
+let gameStartTime = 0;
+let pauseOffset   = 0;  // accumulated time while paused
+let pauseStarted  = 0;
+
+let repCount    = 0;
+let lastPhase   = -1;   // -1=init, 0=closing, 1=opening
+let phaseStart  = 0;
+let repScoreSamples = []; // abs differences per frame this rep
+let encourageTimeout = null;
+
+// smooth interpolation target
+let smoothF1 = 0, smoothF2 = 0;
+
+// ── DOM refs ──────────────────────────────────────────────────────────────────
+const connDot       = document.getElementById('conn-dot');
+const connText      = document.getElementById('conn-text');
+const connectDot    = document.getElementById('connect-dot');
+const connectWsText = document.getElementById('connect-ws-text');
+
+const screens = {
+  welcome:    document.getElementById('welcome-screen'),
+  connect:    document.getElementById('connect-screen'),
+  calOpen:    document.getElementById('cal-open-screen'),
+  calClose:   document.getElementById('cal-close-screen'),
+  calSuccess: document.getElementById('cal-success-screen'),
+  game:       document.getElementById('game-screen'),
+};
+
+const targetRing    = document.getElementById('target-ring');
+const playerRing    = document.getElementById('player-ring');
+const centerFill    = document.getElementById('center-fill');
+const breathPctText = document.getElementById('breath-pct-text');
+const breathInstr   = document.getElementById('breath-instruction');
+const breathSvg     = document.getElementById('breath-svg');
+
+const repCountEl    = document.getElementById('rep-count');
+const matchScoreEl  = document.getElementById('match-score');
+const encourageEl   = document.getElementById('encourage-msg');
+const pauseOverlay  = document.getElementById('pause-overlay');
+
+// Gauge elements
+const gaugeArc1    = document.getElementById('gauge-arc-1');
+const gaugeNeedle1 = document.getElementById('gauge-needle-1');
+const gaugeText1   = document.getElementById('gauge-text-1');
+const gaugePct1    = document.getElementById('gauge-pct-1');
+
+const gaugeArc2    = document.getElementById('gauge-arc-2');
+const gaugeNeedle2 = document.getElementById('gauge-needle-2');
+const gaugeText2   = document.getElementById('gauge-text-2');
+const gaugePct2    = document.getElementById('gauge-pct-2');
+
+const prevCalSection = document.getElementById('prev-cal-section');
+const noCalSection   = document.getElementById('no-cal-section');
+
+// ── Screen switching ──────────────────────────────────────────────────────────
+function showScreen(name) {
+  Object.values(screens).forEach(s => s.classList.remove('active'));
+  if (screens[name]) screens[name].classList.add('active');
+}
+
+// ── Calibration ───────────────────────────────────────────────────────────────
+function fingerPos(cur, open, closed) {
+  if (closed === open) return 0;
+  const v = (cur - open) / (closed - open);
+  return Math.max(0, Math.min(1, v));
+}
+
+function loadCalibration() {
+  try {
+    const raw = localStorage.getItem(CAL_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    if (typeof obj.e1Open === 'number' && typeof obj.e1Closed === 'number' &&
+        typeof obj.e2Open === 'number' && typeof obj.e2Closed === 'number') {
+      return obj;
+    }
+  } catch(e) {}
+  return null;
+}
+
+function saveCalibration(obj) {
+  localStorage.setItem(CAL_KEY, JSON.stringify(obj));
+}
+
+// Called on page load
+function initWelcome() {
+  const saved = loadCalibration();
+  if (saved) {
+    prevCalSection.style.display = 'flex';
+    noCalSection.style.display   = 'none';
+  } else {
+    prevCalSection.style.display = 'none';
+    noCalSection.style.display   = 'block';
+  }
+}
+
+function usePrevCalibration() {
+  cal = loadCalibration();
+  if (!cal) { startCalibration(); return; }
+  startGame();
+}
+
+function startCalibration() {
+  calStep = 0;
+  showScreen('connect');
+  // If already live, advance immediately
+  if (wsLive) onConnected();
+}
+
+function onConnected() {
+  // If we're on the connect screen, advance to cal-open
+  if (screens.connect.classList.contains('active')) {
+    showScreen('calOpen');
+  }
+}
+
+// Button edge detection for calibration
+function handleCalibrationButton() {
+  if (screens.calOpen.classList.contains('active') && calStep === 0) {
+    // Capture open values
+    calE1Open = curE1;
+    calE2Open = curE2;
+    calStep = 1;
+    showScreen('calClose');
+    return;
+  }
+  if (screens.calClose.classList.contains('active') && calStep === 1) {
+    // Capture closed values
+    cal = {
+      e1Open:   calE1Open,
+      e1Closed: curE1,
+      e2Open:   calE2Open,
+      e2Closed: curE2,
+    };
+    saveCalibration(cal);
+    calStep = 2;
+    showScreen('calSuccess');
+    setTimeout(() => startGame(), 1800);
+    return;
+  }
+}
+
+// ── Game ──────────────────────────────────────────────────────────────────────
+const ENCOURAGEMENTS = [
+  'Perfect!', 'Great range of motion!', 'Keep going!',
+  'Excellent!', 'Feel the stretch!', 'Wonderful!',
+  'You're doing great!', 'Smooth movement!',
+];
+
+function getEncouragement(score) {
+  if (score >= 90) return 'Perfect!';
+  if (score >= 75) return 'Great range of motion!';
+  if (score >= 60) return 'Keep going!';
+  if (score >= 45) return 'Good effort!';
+  return 'Try to follow the circle!';
+}
+
+function startGame() {
+  gameRunning   = true;
+  paused        = false;
+  repCount      = 0;
+  lastPhase     = -1;
+  repScoreSamples = [];
+  smoothF1      = 0;
+  smoothF2      = 0;
+  gameStartTime = performance.now();
+  pauseOffset   = 0;
+
+  repCountEl.textContent  = '0';
+  matchScoreEl.textContent = '—';
+  encourageEl.textContent  = 'Get ready!';
+
+  showScreen('game');
+  requestAnimationFrame(gameLoop);
+}
+
+function getGameTime() {
+  if (paused) return pauseStarted - gameStartTime - pauseOffset;
+  return performance.now() - gameStartTime - pauseOffset;
+}
+
+// Breathing target: sine wave, 0 = fully closed, 1 = fully open
+// The cycle goes: open → close → open  (starts at 1)
+function getBreathTarget(t) {
+  // Cosine: at t=0 target=1 (open), at t=CYCLE_MS/2 target=0 (closed)
+  return (Math.cos((t / CYCLE_MS) * Math.PI * 2) * 0.5 + 0.5);
+}
+
+// Map a 0-1 normalized value to a breathing ring radius
+function normToRadius(v) {
+  return BREATH_R_MIN + v * (BREATH_R_MAX - BREATH_R_MIN);
+}
+
+function gameLoop(now) {
+  if (!gameRunning) return;
+  requestAnimationFrame(gameLoop);
+  if (paused) return;
+
+  const t       = getGameTime() % CYCLE_MS;
+  const cycleN  = Math.floor(getGameTime() / CYCLE_MS);
+  const target  = getBreathTarget(t);
+
+  // Smooth finger data
+  let f1 = 0, f2 = 0;
+  if (cal && hasData) {
+    f1 = fingerPos(curE1, cal.e1Open, cal.e1Closed);
+    f2 = fingerPos(curE2, cal.e2Open, cal.e2Closed);
+  }
+  smoothF1 += (f1 - smoothF1) * 0.15;
+  smoothF2 += (f2 - smoothF2) * 0.15;
+  const avgF = (smoothF1 + smoothF2) * 0.5;
+
+  // "Open" means finger position low (0), "closed" means high (1)
+  // target=1 means hand should be OPEN → finger pos should be LOW
+  // So player target in finger-space = 1 - target
+  const fingerTarget = 1 - target;
+  const diff = Math.abs(avgF - fingerTarget);
+
+  // Accumulate score samples
+  repScoreSamples.push(diff);
+
+  // Detect phase transitions for rep counting
+  const phase = target > 0.5 ? 1 : 0;  // 1=opening, 0=closing
+  if (lastPhase !== -1 && phase !== lastPhase) {
+    // Phase change: a full "rep" is one complete phase transition pair
+    if (phase === 1 && lastPhase === 0) {
+      // Just completed a close→open cycle = one rep
+      repCount++;
+      repCountEl.textContent = repCount;
+
+      // Calculate match score for this rep
+      const avgDiff  = repScoreSamples.reduce((a,b)=>a+b,0) / repScoreSamples.length;
+      const score    = Math.round(Math.max(0, (1 - avgDiff * 2)) * 100);
+      matchScoreEl.textContent = score + '%';
+      repScoreSamples = [];
+
+      // Show encouragement
+      const msg = getEncouragement(score);
+      encourageEl.textContent = msg;
+      encourageEl.style.opacity = '1';
+      if (encourageTimeout) clearTimeout(encourageTimeout);
+      encourageTimeout = setTimeout(() => {
+        encourageEl.style.opacity = '0.35';
+      }, 3000);
+    }
+  }
+  lastPhase = phase;
+
+  // ── Update breathing instruction text ──
+  if (target > 0.65) {
+    breathInstr.textContent = 'Open your hand…';
+    breathInstr.classList.remove('match');
+  } else if (target < 0.35) {
+    breathInstr.textContent = 'Close your fist…';
+    breathInstr.classList.remove('match');
+  } else {
+    breathInstr.textContent = 'Transitioning…';
+    breathInstr.classList.remove('match');
+  }
+
+  // Color the player ring when matching
+  const isMatching = diff < GLOW_THRESHOLD;
+  if (isMatching) {
+    breathInstr.classList.add('match');
+    playerRing.setAttribute('stroke', '#2ea87e');
+  } else {
+    breathInstr.classList.remove('match');
+    playerRing.setAttribute('stroke', '#3b9eca');
+  }
+
+  // ── Update breath SVG circles ──
+  const targetR = normToRadius(target);
+  const playerR = normToRadius(1 - avgF);
+
+  targetRing.setAttribute('r', targetR.toFixed(1));
+  playerRing.setAttribute('r', playerR.toFixed(1));
+  centerFill.setAttribute('r', Math.max(0, playerR - 8).toFixed(1));
+
+  if (hasData) {
+    breathPctText.textContent = Math.round(avgF * 100) + '%';
+  } else {
+    breathPctText.textContent = '—';
+  }
+
+  // ── Update finger gauges ──
+  if (cal && hasData) {
+    updateGaugeDisplay(1, smoothF1, '#3b9eca');
+    updateGaugeDisplay(2, smoothF2, '#8b6fb5');
+  }
+}
+
+function updateGaugeDisplay(idx, normVal, color) {
+  const R = GAUGE_R;
+  const deg = normVal * 350;  // 0° = open, 350° = closed (almost full circle)
+
+  const arcEl    = idx === 1 ? gaugeArc1    : gaugeArc2;
+  const needleEl = idx === 1 ? gaugeNeedle1 : gaugeNeedle2;
+  const textEl   = idx === 1 ? gaugeText1   : gaugeText2;
+  const pctEl    = idx === 1 ? gaugePct1    : gaugePct2;
+
+  // Draw arc from top (12 o'clock) clockwise
+  const arcPath = makeGaugeArc(deg, R);
+  arcEl.setAttribute('d', arcPath);
+  arcEl.setAttribute('stroke', color);
+  needleEl.setAttribute('stroke', color);
+  needleEl.setAttribute('fill', color);
+
+  const [nx, ny] = gaugePoint(deg, R);
+  needleEl.setAttribute('cx', nx.toFixed(2));
+  needleEl.setAttribute('cy', ny.toFixed(2));
+
+  const pct = Math.round(normVal * 100);
+  textEl.textContent = pct + '%';
+  pctEl.textContent  = pct + '%';
+}
+
+function gaugePoint(deg, R) {
+  const rad = (deg - 90) * Math.PI / 180;
+  return [R * Math.cos(rad), R * Math.sin(rad)];
+}
+
+function makeGaugeArc(deg, R) {
+  if (deg < 0.5) return '';
+  if (deg >= 359.5) {
+    return `M 0 ${-R} A ${R} ${R} 0 0 1 0 ${R} A ${R} ${R} 0 0 1 0 ${-R}`;
+  }
+  const [ex, ey] = gaugePoint(deg, R);
+  const large = deg > 180 ? 1 : 0;
+  return `M 0 ${-R} A ${R} ${R} 0 ${large} 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`;
+}
+
+// ── WebSocket ─────────────────────────────────────────────────────────────────
+function setConnStatus(live) {
+  wsLive = live;
+  if (live) {
+    connDot.classList.add('live'); connDot.classList.remove('error');
+    connText.textContent = 'Live';
+    connectDot.classList.add('live');
+    connectWsText.textContent = 'Glove connected!';
+    onConnected();
+  } else {
+    connDot.classList.remove('live'); connDot.classList.add('error');
+    connText.textContent = 'Offline';
+    connectDot.classList.remove('live');
+    connectWsText.textContent = 'Waiting for connection…';
+  }
+}
+
+function connectWS() {
+  try { ws = new WebSocket(WS_URL); } catch(e) { schedReconnect(); return; }
+
+  ws.onopen  = () => setConnStatus(true);
+
+  ws.onmessage = (e) => {
+    let d;
+    try { d = JSON.parse(e.data); } catch { return; }
+    hasData = true;
+
+    if (d.enc1 !== undefined) curE1 = d.enc1;
+    if (d.enc2 !== undefined) curE2 = d.enc2;
+
+    if (d.button !== undefined) {
+      prevButton = curButton;
+      curButton  = d.button;
+
+      // Falling edge (1→0) = button pressed
+      if (prevButton === 1 && curButton === 0) {
+        onButtonPressed();
+      }
+    }
+  };
+
+  ws.onerror = () => {};
+  ws.onclose = () => { setConnStatus(false); schedReconnect(); };
+}
+
+function schedReconnect() {
+  setTimeout(connectWS, 2000);
+}
+
+function onButtonPressed() {
+  // During calibration
+  if (screens.calOpen.classList.contains('active') ||
+      screens.calClose.classList.contains('active')) {
+    handleCalibrationButton();
+    return;
+  }
+  // During game — toggle pause
+  if (screens.game.classList.contains('active') && gameRunning) {
+    togglePause();
+  }
+}
+
+function togglePause() {
+  paused = !paused;
+  if (paused) {
+    pauseStarted = performance.now();
+    pauseOverlay.classList.add('visible');
+  } else {
+    pauseOffset += performance.now() - pauseStarted;
+    pauseOverlay.classList.remove('visible');
+  }
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+initWelcome();
+connectWS();
+</script>
+</body>
+</html>

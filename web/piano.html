@@ -1,0 +1,1165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Piano Tiles — ESPHand</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0d0d1a;
+      --panel:     #14142b;
+      --blue:      #4facfe;
+      --purple:    #c084fc;
+      --green:     #34d399;
+      --red:       #f87171;
+      --dim:       rgba(255,255,255,0.08);
+      --text:      #e2e8f0;
+      --text-lt:   rgba(226,232,240,0.45);
+    }
+
+    html, body {
+      width: 100%; height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    /* ── Calibration / overlay screens ── */
+    #overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(13,13,26,0.97);
+      gap: 0;
+    }
+    #overlay.hidden { display: none; }
+
+    .over-card {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.10);
+      border-radius: 24px;
+      padding: 36px 44px 32px;
+      max-width: 500px;
+      width: calc(100% - 32px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .over-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-lt);
+    }
+
+    .over-heading {
+      font-size: 22px;
+      font-weight: 600;
+      color: var(--text);
+      text-align: center;
+      line-height: 1.35;
+    }
+
+    .over-body {
+      font-size: 15px;
+      color: var(--text-lt);
+      text-align: center;
+      line-height: 1.6;
+    }
+
+    /* Buttons */
+    .neon-btn {
+      display: inline-block;
+      padding: 12px 32px;
+      border-radius: 100px;
+      border: none;
+      cursor: pointer;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      transition: transform 0.1s, box-shadow 0.15s;
+    }
+    .neon-btn:active { transform: scale(0.96); }
+
+    .neon-btn-blue {
+      background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+      color: #0d0d1a;
+    }
+
+    .neon-btn-ghost {
+      background: transparent;
+      border: 1.5px solid rgba(255,255,255,0.18);
+      color: var(--text-lt);
+    }
+    .neon-btn-ghost:hover { border-color: rgba(255,255,255,0.35); color: var(--text); }
+
+    .btn-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+
+    /* Connection status */
+    .conn-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text-lt);
+    }
+    .conn-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #333;
+      transition: background 0.4s;
+      flex-shrink: 0;
+    }
+    .conn-dot.live  { background: #34d399; }
+    .conn-dot.error { background: #f87171; }
+
+    /* Hand illustrations */
+    .hand-wrap {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 200px;
+    }
+    @keyframes hand-float {
+      0%, 100% { transform: translateY(0); }
+      50%       { transform: translateY(-6px); }
+    }
+    .hand-float { animation: hand-float 2.4s ease-in-out infinite; }
+
+    /* ── Button listen indicator ── */
+    .listen-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(79,172,254,0.12);
+      border: 1px solid rgba(79,172,254,0.3);
+      border-radius: 100px;
+      padding: 10px 20px;
+      font-size: 13px;
+      color: var(--blue);
+      font-weight: 600;
+    }
+    .listen-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--blue);
+      animation: blink 1s ease-in-out infinite;
+    }
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.2; }
+    }
+
+    /* ── Game canvas ── */
+    #game-canvas {
+      position: fixed;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* ── HUD (drawn on canvas, but some DOM elements on top) ── */
+    #hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    /* ── Game over overlay ── */
+    #gameover-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(13,13,26,0.88);
+      backdrop-filter: blur(8px);
+      gap: 20px;
+    }
+    #gameover-overlay.hidden { display: none; }
+
+    @keyframes score-pop {
+      0%   { transform: scale(0.5); opacity: 0; }
+      70%  { transform: scale(1.08); }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .go-score {
+      font-size: 72px;
+      font-weight: 200;
+      font-variant-numeric: tabular-nums;
+      background: linear-gradient(135deg, var(--blue), var(--purple));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      animation: score-pop 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+    }
+    .go-label { font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-lt); }
+    .go-title { font-size: 28px; font-weight: 700; color: var(--text); }
+    .go-stats {
+      display: flex;
+      gap: 24px;
+      font-size: 13px;
+      color: var(--text-lt);
+    }
+    .go-stat span { color: var(--text); font-weight: 600; }
+
+    /* ── Calibration progress ── */
+    @keyframes cal-success-pop {
+      0%   { transform: scale(0.5); opacity: 0; }
+      70%  { transform: scale(1.15); opacity: 1; }
+      100% { transform: scale(1); }
+    }
+    .cal-checkmark {
+      font-size: 52px;
+      animation: cal-success-pop 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════
+     MAIN GAME CANVAS
+═══════════════════════════════════════════════════════ -->
+<canvas id="game-canvas"></canvas>
+
+<!-- ═══════════════════════════════════════════════════════
+     CALIBRATION + WELCOME OVERLAY
+═══════════════════════════════════════════════════════ -->
+<div id="overlay">
+
+  <!-- Welcome screen -->
+  <div id="screen-welcome" class="over-card">
+    <div class="over-title">ESPHand — Piano Tiles</div>
+    <div class="over-heading">Rhythm with your fingers</div>
+    <div class="over-body">
+      Close your index or middle finger past the midpoint, or press
+      the button to hit tiles as they land.
+    </div>
+    <div class="conn-row">
+      <div class="conn-dot" id="welcome-dot"></div>
+      <span id="welcome-conn-text">Connecting to glove…</span>
+    </div>
+    <div id="welcome-prev-cal" style="display:none; flex-direction:column; align-items:center; gap:12px; width:100%;">
+      <div style="font-size:13px; color:#34d399; font-weight:600;">✓ Previous calibration loaded</div>
+      <div class="btn-row">
+        <button class="neon-btn neon-btn-blue" onclick="usePrevCal()">Play Now</button>
+        <button class="neon-btn neon-btn-ghost" onclick="beginCalibration()">Recalibrate</button>
+      </div>
+    </div>
+    <div id="welcome-no-cal">
+      <button class="neon-btn neon-btn-blue" onclick="beginCalibration()">Calibrate &amp; Play</button>
+    </div>
+  </div>
+
+  <!-- Connect screen -->
+  <div id="screen-connect" class="over-card" style="display:none;">
+    <div class="over-title">Step 0 of 2 — Connect</div>
+    <div style="font-size:48px;">🎮</div>
+    <div class="over-heading">Put on your glove</div>
+    <div class="over-body">Make sure the ESPHand is powered on and in range.</div>
+    <div class="conn-row">
+      <div class="conn-dot" id="connect-dot"></div>
+      <span id="connect-conn-text">Waiting for connection…</span>
+    </div>
+  </div>
+
+  <!-- Open hand screen -->
+  <div id="screen-open" class="over-card" style="display:none;">
+    <div class="over-title">Step 1 of 2 — Open Hand</div>
+    <div class="over-heading">Open your hand completely flat</div>
+    <div class="over-body" style="font-size:13px;">Hold your hand still with all fingers spread wide</div>
+    <div class="listen-pill">
+      <div class="listen-dot"></div>
+      Press the glove button to confirm
+    </div>
+  </div>
+
+  <!-- Closed fist screen -->
+  <div id="screen-close" class="over-card" style="display:none;">
+    <div class="over-title">Step 2 of 2 — Close Fist</div>
+    <div class="over-heading">Close your hand into a tight fist</div>
+    <div class="over-body" style="font-size:13px;">Squeeze as tightly as comfortable</div>
+    <div class="listen-pill">
+      <div class="listen-dot"></div>
+      Press the glove button to confirm
+    </div>
+  </div>
+
+  <!-- Calibration success -->
+  <div id="screen-cal-success" class="over-card" style="display:none;">
+    <div class="cal-checkmark">✓</div>
+    <div class="over-heading" style="color:#34d399;">Calibrated!</div>
+    <div class="over-body">Starting game…</div>
+  </div>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     GAME OVER OVERLAY
+═══════════════════════════════════════════════════════ -->
+<div id="gameover-overlay" class="hidden">
+  <div class="go-label">Game Over</div>
+  <div class="go-score" id="go-score-val">0</div>
+  <div class="go-title">Final Score</div>
+  <div class="go-stats">
+    <div>Best Combo <span id="go-best-combo">×0</span></div>
+    <div>Tiles Hit <span id="go-hits">0</span></div>
+    <div>Missed <span id="go-misses">0</span></div>
+  </div>
+  <button class="neon-btn neon-btn-blue" onclick="playAgain()">Play Again</button>
+</div>
+
+
+<script>
+// ══════════════════════════════════════════════════════════════════════════════
+//  ESPHand — Piano Tiles
+//  piano.html
+// ══════════════════════════════════════════════════════════════════════════════
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+const WS_URL         = 'ws://localhost:8765';
+const CAL_KEY        = 'esphand_cal';
+
+const COL_COLORS     = ['#4facfe', '#c084fc', '#34d399'];   // blue, purple, green
+const COL_DARK       = ['#1a3a5c', '#3b1a6b', '#0e4a35'];   // dark miss variants
+const COL_NAMES      = ['Index', 'Middle', 'Button'];
+
+const NUM_COLS       = 3;
+const TILE_W_FRAC    = 0.78;   // fraction of column width
+const HIT_ZONE_FRAC  = 0.18;   // bottom fraction of track = hit zone
+const KEY_H_FRAC     = 0.10;   // fraction of canvas height for piano keys
+const MISS_THRESHOLD = 3;      // misses before game over
+
+const BASE_SPEED     = 220;    // px per second
+const SPEED_INC      = 28;     // px/s per level
+const SPEED_UP_HITS  = 10;     // hits per level
+
+const VELOCITY_THRESHOLD = 0.08;  // normalized velocity per frame to trigger finger input
+const FINGER_RESET_LEVEL = 0.25;  // position must drop below this to re-arm
+const PARTICLE_COUNT     = 20;
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let ws        = null;
+let wsLive    = false;
+
+let curE1     = 0;
+let curE2     = 0;
+let curButton = 1;
+let prevButton = 1;
+let prevF1      = 0;
+let prevF2      = 0;
+let fingerArmed = [true, true];  // re-armed when finger returns low
+let hasData     = false;
+
+let cal       = null;  // {e1Open, e1Closed, e2Open, e2Closed}
+let calStep   = 0;     // 0=waiting for open, 1=waiting for close, 2=done
+let calE1Open = 0, calE2Open = 0;
+
+// Game state
+let gameActive  = false;
+let score       = 0;
+let combo       = 0;
+let bestCombo   = 0;
+let totalHits   = 0;
+let totalMisses = 0;
+let level       = 1;
+let speed       = BASE_SPEED;
+
+// Tiles: {col, y, hit:bool, missed:bool, flashTimer, hitPct}
+let tiles = [];
+let particles = [];
+
+// Input state
+let keyActive      = [false, false, false];  // current activation per column
+let keyJustPressed = [false, false, false];  // edge detection
+
+// Miss flash
+let missFlashTimer = 0;
+
+// Last frame time
+let lastTime = 0;
+
+// Column x positions (set in resize)
+let colX = [0, 0, 0];  // center x of each column
+let colW  = 0;          // column width
+
+// Canvas
+const canvas = document.getElementById('game-canvas');
+const ctx    = canvas.getContext('2d');
+
+// Tile spawn logic
+let spawnTimer    = 0;
+let spawnInterval = 1.1;  // seconds between spawns
+let lastCols      = [];    // last 3 spawned columns (for pattern logic)
+
+// ── Calibration ───────────────────────────────────────────────────────────────
+function fingerPos(cur, open, closed) {
+  if (closed === open) return 0;
+  return Math.max(0, Math.min(1, (cur - open) / (closed - open)));
+}
+
+function loadCal() {
+  try {
+    const raw = localStorage.getItem(CAL_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    if (typeof obj.e1Open === 'number' && typeof obj.e1Closed === 'number' &&
+        typeof obj.e2Open === 'number' && typeof obj.e2Closed === 'number') {
+      return obj;
+    }
+  } catch(e) {}
+  return null;
+}
+
+function saveCal(obj) {
+  localStorage.setItem(CAL_KEY, JSON.stringify(obj));
+}
+
+// ── Overlay / screen management ───────────────────────────────────────────────
+const overlay        = document.getElementById('overlay');
+const scWelcome      = document.getElementById('screen-welcome');
+const scConnect      = document.getElementById('screen-connect');
+const scOpen         = document.getElementById('screen-open');
+const scClose        = document.getElementById('screen-close');
+const scCalSuccess   = document.getElementById('screen-cal-success');
+const gameoverOv     = document.getElementById('gameover-overlay');
+
+const welcomeDot     = document.getElementById('welcome-dot');
+const welcomeConnTxt = document.getElementById('welcome-conn-text');
+const connectDot     = document.getElementById('connect-dot');
+const connectConnTxt = document.getElementById('connect-conn-text');
+
+const prevCalDiv     = document.getElementById('welcome-prev-cal');
+const noCalDiv       = document.getElementById('welcome-no-cal');
+
+function showOverlayScreen(id) {
+  [scWelcome, scConnect, scOpen, scClose, scCalSuccess].forEach(s => {
+    s.style.display = 'none';
+  });
+  if (id) document.getElementById(id).style.display = 'flex';
+}
+
+function hideOverlay() {
+  overlay.classList.add('hidden');
+}
+function showOverlay() {
+  overlay.classList.remove('hidden');
+}
+
+function initWelcome() {
+  showOverlay();
+  const saved = loadCal();
+  if (saved) {
+    prevCalDiv.style.display = 'flex';
+    noCalDiv.style.display   = 'none';
+  } else {
+    prevCalDiv.style.display = 'none';
+    noCalDiv.style.display   = 'block';
+  }
+  showOverlayScreen('screen-welcome');
+}
+
+function usePrevCal() {
+  cal = loadCal();
+  if (!cal) { beginCalibration(); return; }
+  hideOverlay();
+  startGame();
+}
+
+function beginCalibration() {
+  calStep = 0;
+  showOverlayScreen('screen-connect');
+  if (wsLive) onConnected();
+}
+
+function onConnected() {
+  if (scConnect.style.display !== 'none') {
+    showOverlayScreen('screen-open');
+  }
+}
+
+function handleCalButton() {
+  if (scOpen.style.display !== 'none' && calStep === 0) {
+    calE1Open = curE1;
+    calE2Open = curE2;
+    calStep = 1;
+    showOverlayScreen('screen-close');
+    return;
+  }
+  if (scClose.style.display !== 'none' && calStep === 1) {
+    cal = {
+      e1Open:   calE1Open,
+      e1Closed: curE1,
+      e2Open:   calE2Open,
+      e2Closed: curE2,
+    };
+    saveCal(cal);
+    calStep = 2;
+    showOverlayScreen('screen-cal-success');
+    setTimeout(() => {
+      hideOverlay();
+      startGame();
+    }, 1600);
+  }
+}
+
+// ── Resize ────────────────────────────────────────────────────────────────────
+function resize() {
+  canvas.width  = window.innerWidth;
+  canvas.height = window.innerHeight;
+  computeLayout();
+}
+
+function computeLayout() {
+  const W = canvas.width;
+  colW = W / NUM_COLS;
+  for (let i = 0; i < NUM_COLS; i++) {
+    colX[i] = colW * i + colW / 2;
+  }
+}
+
+// ── Game start / reset ────────────────────────────────────────────────────────
+function startGame() {
+  gameActive  = true;
+  score       = 0;
+  combo       = 0;
+  bestCombo   = 0;
+  totalHits   = 0;
+  totalMisses = 0;
+  level       = 1;
+  speed       = BASE_SPEED;
+  tiles       = [];
+  particles   = [];
+  keyActive      = [false, false, false];
+  keyJustPressed = [false, false, false];
+  fingerArmed    = [true, true];
+  missFlashTimer = 0;
+  spawnTimer  = 0;
+  spawnInterval = calcSpawnInterval();
+  lastCols    = [];
+  gameoverOv.classList.add('hidden');
+  lastTime = performance.now();
+  requestAnimationFrame(gameLoop);
+}
+
+function playAgain() {
+  gameoverOv.classList.add('hidden');
+  startGame();
+}
+
+function calcSpawnInterval() {
+  // Faster at higher levels, but not too crazy
+  return Math.max(0.55, 1.2 - (level - 1) * 0.06);
+}
+
+// ── Tile spawning ─────────────────────────────────────────────────────────────
+function pickNextColumn() {
+  // Musical pattern: avoid 3 of the same in a row, prefer alternation
+  const weights = [1, 1, 1];
+
+  // Reduce weight if last two were same column
+  if (lastCols.length >= 2 && lastCols[lastCols.length-1] === lastCols[lastCols.length-2]) {
+    weights[lastCols[lastCols.length-1]] = 0.05;
+  }
+  // Slightly favor a different column than last
+  if (lastCols.length >= 1) {
+    weights[lastCols[lastCols.length-1]] *= 0.45;
+  }
+
+  const total = weights.reduce((a,b)=>a+b, 0);
+  let r = Math.random() * total;
+  for (let i = 0; i < NUM_COLS; i++) {
+    r -= weights[i];
+    if (r <= 0) return i;
+  }
+  return 0;
+}
+
+function spawnTile() {
+  const col = pickNextColumn();
+  lastCols.push(col);
+  if (lastCols.length > 4) lastCols.shift();
+
+  const tileH = canvas.height * 0.11;
+  tiles.push({
+    col,
+    y: -tileH,
+    h: tileH,
+    hit:       false,
+    missed:    false,
+    flashTimer: 0,     // white flash on hit
+    hitPct:    0,      // what pct through hit zone it was hit (for display)
+    darkTimer: 0,      // timer for miss dark-red hold
+  });
+}
+
+// ── Input processing ──────────────────────────────────────────────────────────
+function processInputs() {
+  const f1 = cal ? fingerPos(curE1, cal.e1Open, cal.e1Closed) : 0;
+  const f2 = cal ? fingerPos(curE2, cal.e2Open, cal.e2Closed) : 0;
+
+  const v1 = f1 - prevF1;
+  const v2 = f2 - prevF2;
+
+  // Re-arm when finger relaxes back to a low position
+  if (f1 < FINGER_RESET_LEVEL) fingerArmed[0] = true;
+  if (f2 < FINGER_RESET_LEVEL) fingerArmed[1] = true;
+
+  // Velocity trigger: fire when finger closes quickly enough
+  keyJustPressed[0] = fingerArmed[0] && v1 > VELOCITY_THRESHOLD;
+  keyJustPressed[1] = fingerArmed[1] && v2 > VELOCITY_THRESHOLD;
+  if (keyJustPressed[0]) fingerArmed[0] = false;
+  if (keyJustPressed[1]) fingerArmed[1] = false;
+
+  // keyActive reflects whether the finger is currently held down (for key display)
+  keyActive[0] = f1 >= 0.5;
+  keyActive[1] = f2 >= 0.5;
+
+  // Column 2: button — edge detect via WS handler; track active state here
+  const newBtnActive = curButton === 0;
+  keyJustPressed[2] = newBtnActive && !keyActive[2];
+  keyActive[2]      = newBtnActive;
+
+  prevF1 = f1;
+  prevF2 = f2;
+}
+
+// ── Hit detection ─────────────────────────────────────────────────────────────
+function checkHits() {
+  const H = canvas.height;
+  const keyTop = H * (1 - KEY_H_FRAC);
+  const hitZoneTop = keyTop - H * HIT_ZONE_FRAC;
+  const hitZoneBot = keyTop;
+
+  for (let i = 0; i < NUM_COLS; i++) {
+    if (!keyJustPressed[i]) continue;
+
+    // Find the lowest (furthest-down) unhit tile in this column within hit zone
+    let best = null;
+    for (const tile of tiles) {
+      if (tile.col !== i) continue;
+      if (tile.hit || tile.missed) continue;
+
+      const tileBot = tile.y + tile.h;
+      const tileMid = tile.y + tile.h / 2;
+
+      // Check if tile overlaps hit zone
+      if (tileBot >= hitZoneTop && tile.y <= hitZoneBot) {
+        if (!best || tileMid > best.y + best.h / 2) best = tile;
+      }
+    }
+
+    if (best) {
+      // HIT!
+      best.hit       = true;
+      best.flashTimer = 0.22;  // seconds of white flash
+      combo++;
+      if (combo > bestCombo) bestCombo = combo;
+      totalHits++;
+
+      const pts = 100 * combo;
+      score += pts;
+
+      // Level up
+      const newLevel = Math.floor(totalHits / SPEED_UP_HITS) + 1;
+      if (newLevel > level) {
+        level = newLevel;
+        speed = BASE_SPEED + (level - 1) * SPEED_INC;
+        spawnInterval = calcSpawnInterval();
+      }
+
+      // Spawn particles at hit location
+      spawnParticles(colX[i], best.y + best.h * 0.5, COL_COLORS[i]);
+    }
+    // else: pressed with no tile in range → no miss penalty (only tile-exit misses)
+  }
+}
+
+// ── Particles ─────────────────────────────────────────────────────────────────
+function spawnParticles(x, y, color) {
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const spd   = 80 + Math.random() * 240;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd,
+      life: 1.0,
+      decay: 0.8 + Math.random() * 0.5,
+      r:    2 + Math.random() * 4,
+      color,
+    });
+  }
+}
+
+// ── Main game loop ─────────────────────────────────────────────────────────────
+function gameLoop(now) {
+  if (!gameActive) return;
+  requestAnimationFrame(gameLoop);
+
+  const dt = Math.min((now - lastTime) / 1000, 0.05);  // seconds, capped
+  lastTime = now;
+
+  const W = canvas.width;
+  const H = canvas.height;
+  const keyTop     = H * (1 - KEY_H_FRAC);
+  const hitZoneTop = keyTop - H * HIT_ZONE_FRAC;
+
+  // ── Process inputs ──
+  processInputs();
+
+  // ── Spawn tiles ──
+  spawnTimer += dt;
+  if (spawnTimer >= spawnInterval) {
+    spawnTimer -= spawnInterval;
+    spawnTile();
+  }
+
+  // ── Update tiles ──
+  for (const tile of tiles) {
+    if (!tile.hit && !tile.missed) {
+      tile.y += speed * dt;
+    }
+    if (tile.flashTimer > 0) tile.flashTimer -= dt;
+    if (tile.darkTimer  > 0) tile.darkTimer  -= dt;
+
+    // Check miss: tile bottom past hit zone without being hit
+    if (!tile.hit && !tile.missed && tile.y > keyTop) {
+      tile.missed    = true;
+      tile.darkTimer = 0.8;
+      combo          = 0;
+      totalMisses++;
+      missFlashTimer = 0.3;
+
+      if (totalMisses >= MISS_THRESHOLD) {
+        // Game over
+        triggerGameOver();
+        return;
+      }
+    }
+  }
+
+  // ── Check hits ──
+  checkHits();
+
+  // ── Update particles ──
+  for (const p of particles) {
+    p.x    += p.vx * dt;
+    p.y    += p.vy * dt;
+    p.vy   += 300 * dt;  // gravity
+    p.life -= p.decay * dt;
+  }
+  // Remove dead particles and old tiles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    if (particles[i].life <= 0) particles.splice(i, 1);
+  }
+  for (let i = tiles.length - 1; i >= 0; i--) {
+    const t = tiles[i];
+    if ((t.hit || t.missed) && t.y > H + 100 && t.flashTimer <= 0 && t.darkTimer <= 0) {
+      tiles.splice(i, 1);
+    }
+    // Also remove tiles far above screen (shouldn't happen)
+    if (t.y + t.h < -400) tiles.splice(i, 1);
+  }
+
+  if (missFlashTimer > 0) missFlashTimer -= dt;
+
+  // ── Draw ──
+  draw(W, H, keyTop, hitZoneTop);
+}
+
+// ── Drawing ───────────────────────────────────────────────────────────────────
+function draw(W, H, keyTop, hitZoneTop) {
+  ctx.clearRect(0, 0, W, H);
+
+  // Background
+  ctx.fillStyle = '#0d0d1a';
+  ctx.fillRect(0, 0, W, H);
+
+  // Miss flash (red edge vignette)
+  if (missFlashTimer > 0) {
+    const alpha = Math.min(0.55, missFlashTimer * 1.8);
+    const grad = ctx.createRadialGradient(W/2, H/2, H*0.3, W/2, H/2, H*0.9);
+    grad.addColorStop(0, 'rgba(248,113,113,0)');
+    grad.addColorStop(1, `rgba(248,113,113,${alpha})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Column separators + track background
+  drawTrack(W, H, keyTop, hitZoneTop);
+
+  // Hit zone highlight
+  drawHitZone(W, H, keyTop, hitZoneTop);
+
+  // Tiles
+  drawTiles(W, H, keyTop);
+
+  // Particles
+  drawParticles();
+
+  // Piano keys at bottom
+  drawKeys(W, H, keyTop);
+
+  // HUD
+  drawHUD(W, H);
+}
+
+function drawTrack(W, H, keyTop, hitZoneTop) {
+  for (let i = 0; i < NUM_COLS; i++) {
+    const x = i * colW;
+    // Slight column shading
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.015)' : 'rgba(0,0,0,0)';
+    ctx.fillRect(x, 0, colW, keyTop);
+
+    // Column dividers
+    if (i > 0) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth   = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, keyTop);
+      ctx.stroke();
+    }
+  }
+}
+
+function drawHitZone(W, H, keyTop, hitZoneTop) {
+  // Subtle glow gradient for hit zone
+  const grad = ctx.createLinearGradient(0, hitZoneTop, 0, keyTop);
+  grad.addColorStop(0, 'rgba(255,255,255,0)');
+  grad.addColorStop(1, 'rgba(255,255,255,0.035)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, hitZoneTop, W, keyTop - hitZoneTop);
+
+  // Dashed line at top of hit zone
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth   = 1;
+  ctx.setLineDash([8, 8]);
+  ctx.beginPath();
+  ctx.moveTo(0, hitZoneTop);
+  ctx.lineTo(W, hitZoneTop);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawTiles(W, H, keyTop) {
+  for (const tile of tiles) {
+    const x     = tile.col * colW;
+    const tw    = colW * TILE_W_FRAC;
+    const tx    = x + (colW - tw) / 2;
+    const tileH = tile.h;
+    const ty    = tile.y;
+
+    ctx.save();
+    // Rounded rect clip
+    roundRect(ctx, tx, ty, tw, tileH, 10);
+    ctx.clip();
+
+    if (tile.flashTimer > 0) {
+      // White flash on hit
+      const t = tile.flashTimer / 0.22;
+      ctx.fillStyle = `rgba(255,255,255,${0.4 + t * 0.6})`;
+      ctx.fillRect(tx, ty, tw, tileH);
+
+      // Color beneath flash
+      const col = COL_COLORS[tile.col];
+      ctx.fillStyle = col;
+      ctx.globalAlpha = 1 - t * 0.5;
+      ctx.fillRect(tx, ty, tw, tileH);
+      ctx.globalAlpha = 1;
+    } else if (tile.missed) {
+      // Dark red for missed
+      const alpha = Math.min(1, (tile.darkTimer / 0.8) * 0.6 + 0.25);
+      ctx.fillStyle = COL_DARK[tile.col];
+      ctx.fillRect(tx, ty, tw, tileH);
+      // Red tint overlay
+      ctx.fillStyle = `rgba(220,40,40,${0.35 * (tile.darkTimer / 0.8)})`;
+      ctx.fillRect(tx, ty, tw, tileH);
+    } else {
+      // Normal tile: gradient
+      const col   = COL_COLORS[tile.col];
+      const grad  = ctx.createLinearGradient(tx, ty, tx + tw, ty + tileH);
+      grad.addColorStop(0, col);
+      grad.addColorStop(1, lightenColor(col, -30));
+      ctx.fillStyle = grad;
+      ctx.fillRect(tx, ty, tw, tileH);
+
+      // Sheen
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(tx, ty, tw, tileH * 0.35);
+
+      // Neon glow edges
+      ctx.strokeStyle = col;
+      ctx.lineWidth   = 1.5;
+      ctx.globalAlpha = 0.6;
+      roundRect(ctx, tx, ty, tw, tileH, 10);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.restore();
+  }
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    ctx.globalAlpha = Math.max(0, p.life);
+    ctx.fillStyle   = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r * p.life, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawKeys(W, H, keyTop) {
+  const keyH = H - keyTop;
+
+  for (let i = 0; i < NUM_COLS; i++) {
+    const x   = i * colW;
+    const col = COL_COLORS[i];
+    const active = keyActive[i];
+
+    // Key background
+    const grad = ctx.createLinearGradient(x, keyTop, x, H);
+    if (active) {
+      grad.addColorStop(0, col);
+      grad.addColorStop(1, lightenColor(col, -40));
+    } else {
+      grad.addColorStop(0, '#1a1a30');
+      grad.addColorStop(1, '#111122');
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(x + 2, keyTop + 2, colW - 4, keyH - 4);
+
+    // Key border
+    ctx.strokeStyle = active ? col : 'rgba(255,255,255,0.10)';
+    ctx.lineWidth   = active ? 2 : 1;
+    ctx.strokeRect(x + 2, keyTop + 2, colW - 4, keyH - 4);
+
+    // Key label
+    ctx.font      = `700 ${Math.max(11, colW * 0.13)}px -apple-system, sans-serif`;
+    ctx.fillStyle = active ? '#0d0d1a' : 'rgba(255,255,255,0.35)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(COL_NAMES[i], x + colW / 2, keyTop + keyH / 2);
+  }
+
+  // Key top separator line
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth   = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, keyTop);
+  ctx.lineTo(W, keyTop);
+  ctx.stroke();
+}
+
+function drawHUD(W, H) {
+  // Score — top left
+  ctx.font      = `700 ${Math.max(14, Math.min(22, W * 0.04))}px -apple-system, sans-serif`;
+  ctx.fillStyle = 'rgba(226,232,240,0.9)';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(`${score.toLocaleString()}`, 18, 16);
+
+  ctx.font      = `600 11px -apple-system, sans-serif`;
+  ctx.fillStyle = 'rgba(226,232,240,0.35)';
+  ctx.fillText('SCORE', 18, 16 + Math.max(18, W * 0.032));
+
+  // Level — top center
+  ctx.textAlign = 'center';
+  ctx.font      = `600 11px -apple-system, sans-serif`;
+  ctx.fillStyle = 'rgba(226,232,240,0.35)';
+  ctx.fillText(`LEVEL ${level}`, W / 2, 20);
+
+  // Connection dot — top center below level
+  const dotColor = wsLive ? '#34d399' : '#f87171';
+  ctx.beginPath();
+  ctx.arc(W / 2, 40, 4, 0, Math.PI * 2);
+  ctx.fillStyle = dotColor;
+  ctx.fill();
+
+  // Combo — top right
+  ctx.textAlign = 'right';
+  if (combo > 1) {
+    const comboSize = Math.max(20, Math.min(36, W * 0.06));
+    ctx.font      = `800 ${comboSize}px -apple-system, sans-serif`;
+
+    // Rainbow color for high combos
+    let comboColor = '#f59e0b';
+    if (combo >= 20) comboColor = '#f43f5e';
+    else if (combo >= 10) comboColor = '#c084fc';
+    else if (combo >= 5)  comboColor = '#4facfe';
+
+    ctx.fillStyle = comboColor;
+    ctx.fillText(`×${combo}`, W - 18, 12);
+
+    ctx.font      = `600 11px -apple-system, sans-serif`;
+    ctx.fillStyle = 'rgba(226,232,240,0.35)';
+    ctx.fillText('COMBO', W - 18, 12 + comboSize + 2);
+  } else {
+    ctx.font      = `600 11px -apple-system, sans-serif`;
+    ctx.fillStyle = 'rgba(226,232,240,0.25)';
+    ctx.fillText('×1', W - 18, 20);
+  }
+
+  // Misses (as X icons) — bottom right of track, above keys
+  const keyTop = H * (1 - KEY_H_FRAC);
+  ctx.textAlign    = 'right';
+  ctx.textBaseline = 'bottom';
+  ctx.font         = `600 12px -apple-system, sans-serif`;
+  ctx.fillStyle    = 'rgba(248,113,113,0.7)';
+  let missStr = '';
+  for (let i = 0; i < MISS_THRESHOLD; i++) {
+    missStr += i < totalMisses ? '✕ ' : '○ ';
+  }
+  ctx.fillText(missStr.trim(), W - 14, keyTop - 8);
+}
+
+// ── Game over ─────────────────────────────────────────────────────────────────
+function triggerGameOver() {
+  gameActive = false;
+
+  document.getElementById('go-score-val').textContent  = score.toLocaleString();
+  document.getElementById('go-best-combo').textContent = `×${bestCombo}`;
+  document.getElementById('go-hits').textContent       = totalHits;
+  document.getElementById('go-misses').textContent     = totalMisses;
+
+  gameoverOv.classList.remove('hidden');
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function lightenColor(hex, amount) {
+  // Simple hex brighten/darken
+  let r = parseInt(hex.slice(1,3), 16);
+  let g = parseInt(hex.slice(3,5), 16);
+  let b = parseInt(hex.slice(5,7), 16);
+  r = Math.max(0, Math.min(255, r + amount));
+  g = Math.max(0, Math.min(255, g + amount));
+  b = Math.max(0, Math.min(255, b + amount));
+  return `rgb(${r},${g},${b})`;
+}
+
+// ── WebSocket ─────────────────────────────────────────────────────────────────
+function setConnStatus(live) {
+  wsLive = live;
+  welcomeDot.classList.toggle('live',  live);
+  welcomeDot.classList.toggle('error', !live);
+  welcomeConnTxt.textContent = live ? 'Glove connected!' : 'Connecting to glove…';
+
+  connectDot.classList.toggle('live',  live);
+  connectDot.classList.toggle('error', !live);
+  connectConnTxt.textContent = live ? 'Glove connected!' : 'Waiting for connection…';
+
+  if (live) onConnected();
+}
+
+function connectWS() {
+  try { ws = new WebSocket(WS_URL); } catch(e) { schedReconnect(); return; }
+
+  ws.onopen = () => setConnStatus(true);
+
+  ws.onmessage = (e) => {
+    let d;
+    try { d = JSON.parse(e.data); } catch { return; }
+    hasData = true;
+    if (d.enc1     !== undefined) curE1     = d.enc1;
+    if (d.enc2     !== undefined) curE2     = d.enc2;
+    if (d.button   !== undefined) {
+      prevButton = curButton;
+      curButton  = d.button;
+      // Falling edge (1→0) = button pressed
+      if (prevButton === 1 && curButton === 0) {
+        onButtonDown();
+      }
+    }
+  };
+
+  ws.onerror = () => {};
+  ws.onclose = () => { setConnStatus(false); schedReconnect(); };
+}
+
+function schedReconnect() {
+  setTimeout(connectWS, 2000);
+}
+
+function onButtonDown() {
+  // Calibration step handler
+  if (!scOpen.style.display  || scOpen.style.display === 'flex') {
+    if (scOpen.style.display === 'flex') { handleCalButton(); return; }
+  }
+  if (scClose.style.display === 'flex') { handleCalButton(); return; }
+  // Game: column 2 input is handled via curButton in processInputs
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+window.addEventListener('resize', resize);
+resize();
+connectWS();
+initWelcome();
+
+// Kick off canvas rendering loop even before game starts (draws background)
+requestAnimationFrame(function idle(now) {
+  if (!gameActive) {
+    ctx.fillStyle = '#0d0d1a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Draw subtle animated column guides
+    const H = canvas.height;
+    const keyTop = H * (1 - KEY_H_FRAC);
+    const t = now / 1000;
+    for (let i = 0; i < NUM_COLS; i++) {
+      const x     = i * colW;
+      const col   = COL_COLORS[i];
+      const alpha = 0.03 + 0.02 * Math.sin(t * 0.8 + i * 1.2);
+      ctx.globalAlpha = alpha * 4;
+      ctx.fillStyle   = col;
+      ctx.fillRect(x, 0, colW, keyTop);
+      ctx.globalAlpha = 1;
+
+      if (i > 0) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+        ctx.lineWidth   = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, keyTop);
+        ctx.stroke();
+      }
+    }
+    drawKeys(canvas.width, H, keyTop);
+    requestAnimationFrame(idle);
+  }
+});
+</script>
+</body>
+</html>

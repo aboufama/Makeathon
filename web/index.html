@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ESPHand</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+      background: #f2f2f7;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: 32px 16px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .wordmark {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #aeaeb2;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 28px;
+      padding: 36px 40px 32px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.04), 0 6px 24px rgba(0,0,0,0.06);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+      width: 420px;
+    }
+
+    .header {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .label {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #aeaeb2;
+    }
+
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      color: #aeaeb2;
+    }
+
+    .dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: #d1d1d6;
+      transition: background 0.5s;
+    }
+    .dot.live { background: #34c759; }
+
+    /* ── Orientation card ── */
+    #three-wrap {
+      width: 340px;
+      height: 300px;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #f8f8fc;
+    }
+    #three-wrap canvas { display: block; }
+
+    .imu-status {
+      font-size: 13px;
+      color: #aeaeb2;
+      min-height: 18px;
+    }
+
+    .euler {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+      text-align: center;
+    }
+    .euler-axis {
+      font-size: 10px; font-weight: 600;
+      letter-spacing: 0.08em; text-transform: uppercase;
+      color: #c7c7cc; margin-bottom: 4px;
+    }
+    .euler-val {
+      font-size: 22px; font-weight: 200;
+      color: #1c1c1e; font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+    .euler-unit { font-size: 12px; color: #aeaeb2; }
+
+    /* ── Fingers card ── */
+    .gauges-row {
+      display: flex;
+      gap: 24px;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .gauge-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .reset-btn {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #aeaeb2;
+      background: #f2f2f7;
+      border: none;
+      border-radius: 8px;
+      padding: 5px 12px;
+      cursor: pointer;
+      transition: background 0.1s, color 0.1s;
+    }
+    .reset-btn:hover  { background: #e5e5ea; color: #636366; }
+    .reset-btn:active { background: #d1d1d6; }
+
+    /* Button indicator */
+    .btn-row {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      width: 100%;
+      background: #f8f8fc;
+      border-radius: 16px;
+      padding: 14px 20px;
+    }
+
+    .btn-circle {
+      width: 52px; height: 52px;
+      border-radius: 50%;
+      background: #e5e5ea;
+      border: 2.5px solid #d1d1d6;
+      flex-shrink: 0;
+      transition: background 0.08s, border-color 0.08s, box-shadow 0.08s;
+    }
+    .btn-circle.pressed {
+      background: #34c759;
+      border-color: #2fb350;
+      box-shadow: 0 0 0 7px rgba(52, 199, 89, 0.18);
+    }
+
+    .btn-info {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .btn-state {
+      font-size: 18px;
+      font-weight: 200;
+      color: #1c1c1e;
+      font-variant-numeric: tabular-nums;
+    }
+    .btn-state.pressed-text { color: #34c759; }
+  </style>
+</head>
+<body>
+
+<span class="wordmark">ESPHand</span>
+
+<div style="display:flex;gap:12px;margin-bottom:4px;flex-wrap:wrap;justify-content:center">
+  <a href="arthritis.html" style="font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#5856d6;text-decoration:none;background:#f0efff;padding:8px 18px;border-radius:12px">HandRehab</a>
+  <a href="piano.html"     style="font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#34c759;text-decoration:none;background:#edfaf1;padding:8px 18px;border-radius:12px">Piano Tiles</a>
+  <button onclick="recalibrate()" style="font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#aeaeb2;background:#f2f2f7;border:none;padding:8px 18px;border-radius:12px;cursor:pointer">Calibrate Glove</button>
+</div>
+<script>
+function recalibrate() {
+  localStorage.removeItem('esphand_cal');
+  window.location.href = 'arthritis.html';
+}
+</script>
+
+<!-- ── Orientation card ───────────────────────────────────────────────────── -->
+<div class="card">
+  <div class="header">
+    <span class="label">Orientation</span>
+    <div class="status">
+      <div class="dot" id="dot"></div>
+      <span id="status-text">Connecting</span>
+    </div>
+  </div>
+
+  <div id="three-wrap"></div>
+
+  <div class="imu-status" id="imu-msg">Waiting for IMU…</div>
+
+  <div class="euler">
+    <div>
+      <div class="euler-axis">Roll</div>
+      <div class="euler-val"><span id="roll">—</span><span class="euler-unit">°</span></div>
+    </div>
+    <div>
+      <div class="euler-axis">Pitch</div>
+      <div class="euler-val"><span id="pitch">—</span><span class="euler-unit">°</span></div>
+    </div>
+    <div>
+      <div class="euler-axis">Yaw</div>
+      <div class="euler-val"><span id="yaw">—</span><span class="euler-unit">°</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Fingers card ───────────────────────────────────────────────────────── -->
+<div class="card">
+  <div class="header">
+    <span class="label">Fingers</span>
+  </div>
+
+  <div class="gauges-row">
+    <!-- Pointer finger (Encoder 1) -->
+    <div class="gauge-wrap">
+      <svg viewBox="-55 -55 110 110" width="160" height="160" style="cursor:pointer" onclick="resetGauge(1)" title="Click to reset">
+        <!-- Track ring -->
+        <circle r="44" fill="none" stroke="#e5e5ea" stroke-width="9"/>
+        <!-- Zero-degree marker at 12 o'clock -->
+        <circle cx="0" cy="-44" r="4" fill="#d1d1d6"/>
+        <!-- Active arc -->
+        <path id="arc-1" fill="none" stroke="#5856d6"
+              stroke-width="9" stroke-linecap="round" d=""/>
+        <!-- Needle dot -->
+        <circle id="needle-1" cx="0" cy="-44" r="6" fill="#5856d6"/>
+        <!-- Labels (inside circle) -->
+        <text text-anchor="middle" y="-6"
+              style="font:600 10px -apple-system,sans-serif;fill:#aeaeb2;letter-spacing:.08em">
+          POINTER
+        </text>
+        <text id="val-1" text-anchor="middle" y="14"
+              style="font:200 20px -apple-system,sans-serif;fill:#1c1c1e;font-variant-numeric:tabular-nums">
+          0°
+        </text>
+      </svg>
+      <button class="reset-btn" onclick="resetGauge(1)">Reset</button>
+    </div>
+
+    <!-- Middle finger (Encoder 2) -->
+    <div class="gauge-wrap">
+      <svg viewBox="-55 -55 110 110" width="160" height="160" style="cursor:pointer" onclick="resetGauge(2)" title="Click to reset">
+        <circle r="44" fill="none" stroke="#e5e5ea" stroke-width="9"/>
+        <circle cx="0" cy="-44" r="4" fill="#d1d1d6"/>
+        <path id="arc-2" fill="none" stroke="#5856d6"
+              stroke-width="9" stroke-linecap="round" d=""/>
+        <circle id="needle-2" cx="0" cy="-44" r="6" fill="#5856d6"/>
+        <text text-anchor="middle" y="-6"
+              style="font:600 10px -apple-system,sans-serif;fill:#aeaeb2;letter-spacing:.08em">
+          MIDDLE
+        </text>
+        <text id="val-2" text-anchor="middle" y="14"
+              style="font:200 20px -apple-system,sans-serif;fill:#1c1c1e;font-variant-numeric:tabular-nums">
+          0°
+        </text>
+      </svg>
+      <button class="reset-btn" onclick="resetGauge(2)">Reset</button>
+    </div>
+  </div>
+
+  <!-- Button -->
+  <div class="btn-row">
+    <div class="btn-circle" id="btn-circle"></div>
+    <div class="btn-info">
+      <span class="label">Button</span>
+      <span class="btn-state" id="btn-state">Released</span>
+    </div>
+  </div>
+</div>
+
+<!-- ── Three.js ───────────────────────────────────────────────────────────── -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+// ── 3-D scene ─────────────────────────────────────────────────────────────────
+const container = document.getElementById('three-wrap');
+const W = container.clientWidth, H = container.clientHeight;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(W, H);
+container.appendChild(renderer.domElement);
+
+const scene  = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, W / H, 0.1, 100);
+camera.position.set(0, 2.2, 4.8);
+camera.lookAt(0, 0, 0);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+sun.position.set(6, 10, 6);
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0x9090ff, 0.18);
+fill.position.set(-6, -4, -4);
+scene.add(fill);
+
+const board = new THREE.Mesh(
+  new THREE.BoxGeometry(3.4, 0.14, 2.1),
+  [
+    new THREE.MeshStandardMaterial({ color: 0x1a2236, roughness: 0.7, metalness: 0.15 }),
+    new THREE.MeshStandardMaterial({ color: 0x1a2236, roughness: 0.7, metalness: 0.15 }),
+    new THREE.MeshStandardMaterial({ color: 0x5856d6, roughness: 0.45, metalness: 0.2 }),
+    new THREE.MeshStandardMaterial({ color: 0x0e1520, roughness: 0.8 }),
+    new THREE.MeshStandardMaterial({ color: 0x1a2236, roughness: 0.7, metalness: 0.15 }),
+    new THREE.MeshStandardMaterial({ color: 0x1a2236, roughness: 0.7, metalness: 0.15 }),
+  ]
+);
+scene.add(board);
+
+const fwdDot = new THREE.Mesh(
+  new THREE.SphereGeometry(0.07, 12, 8),
+  new THREE.MeshStandardMaterial({ color: 0xff6b6b, emissive: 0xff2222, emissiveIntensity: 0.4 })
+);
+fwdDot.position.set(1.5, 0.13, 0);
+board.add(fwdDot);
+board.add(new THREE.AxesHelper(1.6));
+
+const targetQuat  = new THREE.Quaternion();
+const currentQuat = new THREE.Quaternion();
+const euler       = new THREE.Euler(0, 0, 0, 'XYZ');
+
+(function animate() {
+  requestAnimationFrame(animate);
+  currentQuat.slerp(targetQuat, 0.1);
+  board.quaternion.copy(currentQuat);
+  renderer.render(scene, camera);
+})();
+
+// ── UI refs ───────────────────────────────────────────────────────────────────
+const dotEl    = document.getElementById('dot');
+const statEl   = document.getElementById('status-text');
+const imuMsg   = document.getElementById('imu-msg');
+const rollEl   = document.getElementById('roll');
+const pitchEl  = document.getElementById('pitch');
+const yawEl    = document.getElementById('yaw');
+const btnCircle = document.getElementById('btn-circle');
+const btnState  = document.getElementById('btn-state');
+
+let firstQuat = false;
+
+function updateQuat(w, x, y, z) {
+  if (!firstQuat) { firstQuat = true; imuMsg.textContent = ''; }
+  targetQuat.set(x, y, z, w);
+  euler.setFromQuaternion(targetQuat);
+  rollEl .textContent = (euler.x * 180 / Math.PI).toFixed(1);
+  pitchEl.textContent = (euler.y * 180 / Math.PI).toFixed(1);
+  yawEl  .textContent = (euler.z * 180 / Math.PI).toFixed(1);
+}
+
+// ── Gauge helpers ─────────────────────────────────────────────────────────────
+const R = 44; // must match SVG circle r
+
+const rawDeg  = { 1: 0, 2: 0 };  // last raw value from ESP32
+const offsets = { 1: 0, 2: 0 };  // subtracted on display
+
+function resetGauge(idx) {
+  offsets[idx] = rawDeg[idx];
+  updateGauge(idx, rawDeg[idx]);
+}
+
+function polarXY(deg) {
+  const rad = (deg - 90) * Math.PI / 180; // 0° at 12 o'clock
+  return [R * Math.cos(rad), R * Math.sin(rad)];
+}
+
+function makeArcPath(deg) {
+  if (Math.abs(deg) < 0.5) return '';
+  // Full circle: decompose into two semicircles (start === end is invalid in SVG arc)
+  if (Math.abs(deg) >= 359.5) {
+    const sweep = deg > 0 ? 1 : 0;
+    return `M 0 ${-R} A ${R} ${R} 0 0 ${sweep} 0 ${R} A ${R} ${R} 0 0 ${sweep} 0 ${-R}`;
+  }
+  const [ex, ey] = polarXY(deg);
+  const large    = Math.abs(deg) > 180 ? 1 : 0;
+  const sweep    = deg > 0 ? 1 : 0;
+  return `M 0 ${-R} A ${R} ${R} 0 ${large} ${sweep} ${ex.toFixed(2)} ${ey.toFixed(2)}`;
+}
+
+function updateGauge(idx, totalDeg) {
+  rawDeg[idx] = totalDeg;
+  totalDeg = totalDeg - offsets[idx];
+  // Clamp arc to ±360 for display; show actual value as text
+  const visual = Math.max(-360, Math.min(360, totalDeg));
+  const color  = totalDeg >= 0 ? '#5856d6' : '#ff9f0a'; // indigo CW, orange CCW
+
+  const arcEl    = document.getElementById(`arc-${idx}`);
+  const needleEl = document.getElementById(`needle-${idx}`);
+  const valEl    = document.getElementById(`val-${idx}`);
+
+  arcEl.setAttribute('d', makeArcPath(visual));
+  arcEl.setAttribute('stroke', color);
+
+  const [nx, ny] = polarXY(visual);
+  needleEl.setAttribute('cx', nx.toFixed(2));
+  needleEl.setAttribute('cy', ny.toFixed(2));
+  needleEl.setAttribute('fill', color);
+
+  valEl.textContent = Math.round(totalDeg) + '°';
+}
+
+function updateButton(pressed) {
+  if (pressed) {
+    btnCircle.classList.add('pressed');
+    btnState.textContent = 'Pressed';
+    btnState.classList.add('pressed-text');
+  } else {
+    btnCircle.classList.remove('pressed');
+    btnState.textContent = 'Released';
+    btnState.classList.remove('pressed-text');
+  }
+}
+
+// ── WebSocket ─────────────────────────────────────────────────────────────────
+let ws;
+
+function connect() {
+  ws = new WebSocket('ws://localhost:8765');
+  ws.onopen = () => {
+    dotEl.classList.add('live');
+    statEl.textContent = 'Live';
+  };
+  ws.onmessage = e => {
+    const d = JSON.parse(e.data);
+    if (d.quat)              updateQuat(...d.quat);
+    if (d.enc1 !== undefined) updateGauge(1, d.enc1);
+    if (d.enc2 !== undefined) updateGauge(2, d.enc2);
+    if (d.button !== undefined) updateButton(d.button === 0);
+    if (d.status) {
+      if      (d.status === 'calibrating') imuMsg.textContent = 'Calibrating — keep still…';
+      else if (d.status === 'imu_fail')    imuMsg.textContent = 'IMU not detected — check wiring';
+    }
+  };
+  ws.onclose = () => {
+    dotEl.classList.remove('live');
+    statEl.textContent = 'Offline';
+    setTimeout(connect, 2000);
+  };
+}
+
+connect();
+</script>
+</body>
+</html>
