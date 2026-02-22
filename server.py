@@ -115,10 +115,8 @@ class StaticHandler(SimpleHTTPRequestHandler):
 async def main():
     loop = asyncio.get_running_loop()
     threading.Thread(target=read_serial, args=(loop,), daemon=True).start()
-    threading.Thread(
-        target=HTTPServer(("", HTTP_PORT), StaticHandler).serve_forever,
-        daemon=True,
-    ).start()
+    http_server = HTTPServer(("", HTTP_PORT), StaticHandler)
+    threading.Thread(target=http_server.serve_forever, daemon=True).start()
 
     print(f"  Web UI  →  http://localhost:{HTTP_PORT}")
     webbrowser.open(f"http://localhost:{HTTP_PORT}")

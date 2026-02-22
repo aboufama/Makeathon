@@ -247,64 +247,13 @@
     <div class="over-title">ESPHand — Piano Tiles</div>
     <div class="over-heading">Rhythm with your fingers</div>
     <div class="over-body">
-      Close your index or middle finger past the midpoint, or press
-      the button to hit tiles as they land.
+      Move your index or middle finger, or press the button to hit tiles.
     </div>
     <div class="conn-row">
       <div class="conn-dot" id="welcome-dot"></div>
       <span id="welcome-conn-text">Connecting to glove…</span>
     </div>
-    <div id="welcome-prev-cal" style="display:none; flex-direction:column; align-items:center; gap:12px; width:100%;">
-      <div style="font-size:13px; color:#34d399; font-weight:600;">✓ Previous calibration loaded</div>
-      <div class="btn-row">
-        <button class="neon-btn neon-btn-blue" onclick="usePrevCal()">Play Now</button>
-        <button class="neon-btn neon-btn-ghost" onclick="beginCalibration()">Recalibrate</button>
-      </div>
-    </div>
-    <div id="welcome-no-cal">
-      <button class="neon-btn neon-btn-blue" onclick="beginCalibration()">Calibrate &amp; Play</button>
-    </div>
-  </div>
-
-  <!-- Connect screen -->
-  <div id="screen-connect" class="over-card" style="display:none;">
-    <div class="over-title">Step 0 of 2 — Connect</div>
-    <div style="font-size:48px;">🎮</div>
-    <div class="over-heading">Put on your glove</div>
-    <div class="over-body">Make sure the ESPHand is powered on and in range.</div>
-    <div class="conn-row">
-      <div class="conn-dot" id="connect-dot"></div>
-      <span id="connect-conn-text">Waiting for connection…</span>
-    </div>
-  </div>
-
-  <!-- Open hand screen -->
-  <div id="screen-open" class="over-card" style="display:none;">
-    <div class="over-title">Step 1 of 2 — Open Hand</div>
-    <div class="over-heading">Open your hand completely flat</div>
-    <div class="over-body" style="font-size:13px;">Hold your hand still with all fingers spread wide</div>
-    <div class="listen-pill">
-      <div class="listen-dot"></div>
-      Press the glove button to confirm
-    </div>
-  </div>
-
-  <!-- Closed fist screen -->
-  <div id="screen-close" class="over-card" style="display:none;">
-    <div class="over-title">Step 2 of 2 — Close Fist</div>
-    <div class="over-heading">Close your hand into a tight fist</div>
-    <div class="over-body" style="font-size:13px;">Squeeze as tightly as comfortable</div>
-    <div class="listen-pill">
-      <div class="listen-dot"></div>
-      Press the glove button to confirm
-    </div>
-  </div>
-
-  <!-- Calibration success -->
-  <div id="screen-cal-success" class="over-card" style="display:none;">
-    <div class="cal-checkmark">✓</div>
-    <div class="over-heading" style="color:#34d399;">Calibrated!</div>
-    <div class="over-body">Starting game…</div>
+    <button class="neon-btn neon-btn-blue" onclick="startNow()">Start</button>
   </div>
 
 </div>
@@ -335,9 +284,9 @@
 const WS_URL         = 'ws://localhost:8765';
 const CAL_KEY        = 'esphand_cal';
 
-const COL_COLORS     = ['#4facfe', '#c084fc', '#34d399'];   // blue, purple, green
-const COL_DARK       = ['#1a3a5c', '#3b1a6b', '#0e4a35'];   // dark miss variants
-const COL_NAMES      = ['Index', 'Middle', 'Button'];
+const COL_COLORS     = ['#34d399', '#4facfe', '#c084fc'];   // green, blue, purple
+const COL_DARK       = ['#0e4a35', '#1a3a5c', '#3b1a6b'];   // dark miss variants
+const COL_NAMES      = ['Button', 'Index', 'Middle'];
 
 const NUM_COLS       = 3;
 const TILE_W_FRAC    = 0.78;   // fraction of column width
@@ -349,9 +298,10 @@ const BASE_SPEED     = 220;    // px per second
 const SPEED_INC      = 28;     // px/s per level
 const SPEED_UP_HITS  = 10;     // hits per level
 
-const VELOCITY_THRESHOLD = 0.08;  // normalized velocity per frame to trigger finger input
-const FINGER_RESET_LEVEL = 0.25;  // position must drop below this to re-arm
-const PARTICLE_COUNT     = 20;
+const COL_COOLDOWN    = 0.1;    // seconds press stays active after firing
+const MOVE_REQUIRED   = 0.25;   // seconds of continuous movement to fire
+const MOVE_WINDOW     = 0.4;    // encoder counts as "moving" for this long after last tick
+const PARTICLE_COUNT  = 45;
 
 // ── State ─────────────────────────────────────────────────────────────────────
 let ws        = null;
@@ -360,15 +310,13 @@ let wsLive    = false;
 let curE1     = 0;
 let curE2     = 0;
 let curButton = 1;
-let prevButton = 1;
-let prevF1      = 0;
-let prevF2      = 0;
-let fingerArmed = [true, true];  // re-armed when finger returns low
-let hasData     = false;
+let hasData   = false;
 
-let cal       = null;  // {e1Open, e1Closed, e2Open, e2Closed}
-let calStep   = 0;     // 0=waiting for open, 1=waiting for close, 2=done
-let calE1Open = 0, calE2Open = 0;
+let colCooldown   = [0, 0, 0];  // per-column cooldown timers
+let e1MovingFor   = 0;          // accumulated movement duration
+let e2MovingFor   = 0;
+let e1LastChange  = -999;       // timestamp (s) of last enc1 tick from WS
+let e2LastChange  = -999;
 
 // Game state
 let gameActive  = false;
@@ -407,115 +355,20 @@ let spawnTimer    = 0;
 let spawnInterval = 1.1;  // seconds between spawns
 let lastCols      = [];    // last 3 spawned columns (for pattern logic)
 
-// ── Calibration ───────────────────────────────────────────────────────────────
-function fingerPos(cur, open, closed) {
-  if (closed === open) return 0;
-  return Math.max(0, Math.min(1, (cur - open) / (closed - open)));
-}
-
-function loadCal() {
-  try {
-    const raw = localStorage.getItem(CAL_KEY);
-    if (!raw) return null;
-    const obj = JSON.parse(raw);
-    if (typeof obj.e1Open === 'number' && typeof obj.e1Closed === 'number' &&
-        typeof obj.e2Open === 'number' && typeof obj.e2Closed === 'number') {
-      return obj;
-    }
-  } catch(e) {}
-  return null;
-}
-
-function saveCal(obj) {
-  localStorage.setItem(CAL_KEY, JSON.stringify(obj));
-}
-
 // ── Overlay / screen management ───────────────────────────────────────────────
-const overlay        = document.getElementById('overlay');
-const scWelcome      = document.getElementById('screen-welcome');
-const scConnect      = document.getElementById('screen-connect');
-const scOpen         = document.getElementById('screen-open');
-const scClose        = document.getElementById('screen-close');
-const scCalSuccess   = document.getElementById('screen-cal-success');
-const gameoverOv     = document.getElementById('gameover-overlay');
+const overlay    = document.getElementById('overlay');
+const scWelcome  = document.getElementById('screen-welcome');
+const gameoverOv = document.getElementById('gameover-overlay');
 
 const welcomeDot     = document.getElementById('welcome-dot');
 const welcomeConnTxt = document.getElementById('welcome-conn-text');
-const connectDot     = document.getElementById('connect-dot');
-const connectConnTxt = document.getElementById('connect-conn-text');
 
-const prevCalDiv     = document.getElementById('welcome-prev-cal');
-const noCalDiv       = document.getElementById('welcome-no-cal');
+function hideOverlay() { overlay.classList.add('hidden'); }
+function showOverlay()  { overlay.classList.remove('hidden'); }
 
-function showOverlayScreen(id) {
-  [scWelcome, scConnect, scOpen, scClose, scCalSuccess].forEach(s => {
-    s.style.display = 'none';
-  });
-  if (id) document.getElementById(id).style.display = 'flex';
-}
-
-function hideOverlay() {
-  overlay.classList.add('hidden');
-}
-function showOverlay() {
-  overlay.classList.remove('hidden');
-}
-
-function initWelcome() {
-  showOverlay();
-  const saved = loadCal();
-  if (saved) {
-    prevCalDiv.style.display = 'flex';
-    noCalDiv.style.display   = 'none';
-  } else {
-    prevCalDiv.style.display = 'none';
-    noCalDiv.style.display   = 'block';
-  }
-  showOverlayScreen('screen-welcome');
-}
-
-function usePrevCal() {
-  cal = loadCal();
-  if (!cal) { beginCalibration(); return; }
+function startNow() {
   hideOverlay();
   startGame();
-}
-
-function beginCalibration() {
-  calStep = 0;
-  showOverlayScreen('screen-connect');
-  if (wsLive) onConnected();
-}
-
-function onConnected() {
-  if (scConnect.style.display !== 'none') {
-    showOverlayScreen('screen-open');
-  }
-}
-
-function handleCalButton() {
-  if (scOpen.style.display !== 'none' && calStep === 0) {
-    calE1Open = curE1;
-    calE2Open = curE2;
-    calStep = 1;
-    showOverlayScreen('screen-close');
-    return;
-  }
-  if (scClose.style.display !== 'none' && calStep === 1) {
-    cal = {
-      e1Open:   calE1Open,
-      e1Closed: curE1,
-      e2Open:   calE2Open,
-      e2Closed: curE2,
-    };
-    saveCal(cal);
-    calStep = 2;
-    showOverlayScreen('screen-cal-success');
-    setTimeout(() => {
-      hideOverlay();
-      startGame();
-    }, 1600);
-  }
 }
 
 // ── Resize ────────────────────────────────────────────────────────────────────
@@ -547,7 +400,11 @@ function startGame() {
   particles   = [];
   keyActive      = [false, false, false];
   keyJustPressed = [false, false, false];
-  fingerArmed    = [true, true];
+  colCooldown    = [0, 0, 0];
+  e1MovingFor    = 0;
+  e2MovingFor    = 0;
+  e1LastChange   = -999;
+  e2LastChange   = -999;
   missFlashTimer = 0;
   spawnTimer  = 0;
   spawnInterval = calcSpawnInterval();
@@ -609,34 +466,33 @@ function spawnTile() {
 }
 
 // ── Input processing ──────────────────────────────────────────────────────────
-function processInputs() {
-  const f1 = cal ? fingerPos(curE1, cal.e1Open, cal.e1Closed) : 0;
-  const f2 = cal ? fingerPos(curE2, cal.e2Open, cal.e2Closed) : 0;
+function processInputs(dt) {
+  colCooldown[0] = Math.max(0, colCooldown[0] - dt);
+  colCooldown[1] = Math.max(0, colCooldown[1] - dt);
+  colCooldown[2] = Math.max(0, colCooldown[2] - dt);
 
-  const v1 = f1 - prevF1;
-  const v2 = f2 - prevF2;
+  // Use WS timestamps: encoder counts as "moving" for MOVE_WINDOW after each tick
+  const now = performance.now() / 1000;
+  const e1Moving = (now - e1LastChange) < MOVE_WINDOW;
+  const e2Moving = (now - e2LastChange) < MOVE_WINDOW;
 
-  // Re-arm when finger relaxes back to a low position
-  if (f1 < FINGER_RESET_LEVEL) fingerArmed[0] = true;
-  if (f2 < FINGER_RESET_LEVEL) fingerArmed[1] = true;
+  // Accumulate while moving, reset when stopped
+  e1MovingFor = e1Moving ? e1MovingFor + dt : 0;
+  e2MovingFor = e2Moving ? e2MovingFor + dt : 0;
 
-  // Velocity trigger: fire when finger closes quickly enough
-  keyJustPressed[0] = fingerArmed[0] && v1 > VELOCITY_THRESHOLD;
-  keyJustPressed[1] = fingerArmed[1] && v2 > VELOCITY_THRESHOLD;
-  if (keyJustPressed[0]) fingerArmed[0] = false;
-  if (keyJustPressed[1]) fingerArmed[1] = false;
-
-  // keyActive reflects whether the finger is currently held down (for key display)
-  keyActive[0] = f1 >= 0.5;
-  keyActive[1] = f2 >= 0.5;
-
-  // Column 2: button — edge detect via WS handler; track active state here
+  // Col 0: Button (left), Col 1: Index, Col 2: Middle
   const newBtnActive = curButton === 0;
-  keyJustPressed[2] = newBtnActive && !keyActive[2];
-  keyActive[2]      = newBtnActive;
+  keyJustPressed[0] = newBtnActive && !keyActive[0] && colCooldown[0] <= 0;
+  if (keyJustPressed[0]) colCooldown[0] = 0.1;
+  keyActive[0] = newBtnActive;
 
-  prevF1 = f1;
-  prevF2 = f2;
+  keyJustPressed[1] = e1MovingFor >= MOVE_REQUIRED && colCooldown[1] <= 0;
+  keyJustPressed[2] = e2MovingFor >= MOVE_REQUIRED && colCooldown[2] <= 0;
+  if (keyJustPressed[1]) { colCooldown[1] = COL_COOLDOWN; e1MovingFor = 0; }
+  if (keyJustPressed[2]) { colCooldown[2] = COL_COOLDOWN; e2MovingFor = 0; }
+
+  keyActive[1] = e1Moving || colCooldown[1] > 0;
+  keyActive[2] = e2Moving || colCooldown[2] > 0;
 }
 
 // ── Hit detection ─────────────────────────────────────────────────────────────
@@ -667,7 +523,7 @@ function checkHits() {
     if (best) {
       // HIT!
       best.hit       = true;
-      best.flashTimer = 0.22;  // seconds of white flash
+      best.flashTimer = 0.45;  // seconds of explosion animation
       combo++;
       if (combo > bestCombo) bestCombo = combo;
       totalHits++;
@@ -694,15 +550,17 @@ function checkHits() {
 function spawnParticles(x, y, color) {
   for (let i = 0; i < PARTICLE_COUNT; i++) {
     const angle = Math.random() * Math.PI * 2;
-    const spd   = 80 + Math.random() * 240;
+    const spd   = 120 + Math.random() * 480;
+    // Mix: mostly column color, some white for flash pop
+    const c = Math.random() < 0.25 ? '#ffffff' : color;
     particles.push({
       x, y,
       vx: Math.cos(angle) * spd,
-      vy: Math.sin(angle) * spd,
+      vy: Math.sin(angle) * spd - 60,  // slight upward bias
       life: 1.0,
-      decay: 0.8 + Math.random() * 0.5,
-      r:    2 + Math.random() * 4,
-      color,
+      decay: 0.6 + Math.random() * 0.6,
+      r:    3 + Math.random() * 7,
+      color: c,
     });
   }
 }
@@ -721,7 +579,7 @@ function gameLoop(now) {
   const hitZoneTop = keyTop - H * HIT_ZONE_FRAC;
 
   // ── Process inputs ──
-  processInputs();
+  processInputs(dt);
 
   // ── Spawn tiles ──
   spawnTimer += dt;
@@ -770,10 +628,8 @@ function gameLoop(now) {
   }
   for (let i = tiles.length - 1; i >= 0; i--) {
     const t = tiles[i];
-    if ((t.hit || t.missed) && t.y > H + 100 && t.flashTimer <= 0 && t.darkTimer <= 0) {
-      tiles.splice(i, 1);
-    }
-    // Also remove tiles far above screen (shouldn't happen)
+    if (t.hit && t.flashTimer <= 0) { tiles.splice(i, 1); continue; }
+    if (t.missed && t.darkTimer <= 0 && t.y > H + 50) { tiles.splice(i, 1); continue; }
     if (t.y + t.h < -400) tiles.splice(i, 1);
   }
 
@@ -865,36 +721,50 @@ function drawTiles(W, H, keyTop) {
     const tx    = x + (colW - tw) / 2;
     const tileH = tile.h;
     const ty    = tile.y;
+    const col   = COL_COLORS[tile.col];
+
+    if (tile.hit && tile.flashTimer > 0) {
+      // ── Explosion: scale up and fade out ──
+      const progress = 1 - tile.flashTimer / 0.45;  // 0→1
+      const scale    = 1 + progress * 1.8;
+      const alpha    = Math.max(0, 1 - progress * 1.4);
+      const cx = tx + tw / 2;
+      const cy = ty + tileH / 2;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+      ctx.translate(-cx, -cy);
+
+      // Bright core
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, tx, ty, tw, tileH, 10);
+      ctx.fill();
+
+      // Color ring over white
+      ctx.globalAlpha = alpha * 0.7;
+      ctx.fillStyle = col;
+      roundRect(ctx, tx, ty, tw, tileH, 10);
+      ctx.fill();
+
+      ctx.restore();
+      continue;
+    }
 
     ctx.save();
-    // Rounded rect clip
     roundRect(ctx, tx, ty, tw, tileH, 10);
     ctx.clip();
 
-    if (tile.flashTimer > 0) {
-      // White flash on hit
-      const t = tile.flashTimer / 0.22;
-      ctx.fillStyle = `rgba(255,255,255,${0.4 + t * 0.6})`;
-      ctx.fillRect(tx, ty, tw, tileH);
-
-      // Color beneath flash
-      const col = COL_COLORS[tile.col];
-      ctx.fillStyle = col;
-      ctx.globalAlpha = 1 - t * 0.5;
-      ctx.fillRect(tx, ty, tw, tileH);
-      ctx.globalAlpha = 1;
-    } else if (tile.missed) {
+    if (tile.missed) {
       // Dark red for missed
-      const alpha = Math.min(1, (tile.darkTimer / 0.8) * 0.6 + 0.25);
       ctx.fillStyle = COL_DARK[tile.col];
       ctx.fillRect(tx, ty, tw, tileH);
-      // Red tint overlay
-      ctx.fillStyle = `rgba(220,40,40,${0.35 * (tile.darkTimer / 0.8)})`;
+      ctx.fillStyle = `rgba(220,40,40,${0.35 * Math.max(0, tile.darkTimer / 0.8)})`;
       ctx.fillRect(tx, ty, tw, tileH);
-    } else {
+    } else if (!tile.hit) {
       // Normal tile: gradient
-      const col   = COL_COLORS[tile.col];
-      const grad  = ctx.createLinearGradient(tx, ty, tx + tw, ty + tileH);
+      const grad = ctx.createLinearGradient(tx, ty, tx + tw, ty + tileH);
       grad.addColorStop(0, col);
       grad.addColorStop(1, lightenColor(col, -30));
       ctx.fillStyle = grad;
@@ -904,7 +774,7 @@ function drawTiles(W, H, keyTop) {
       ctx.fillStyle = 'rgba(255,255,255,0.12)';
       ctx.fillRect(tx, ty, tw, tileH * 0.35);
 
-      // Neon glow edges
+      // Edge outline
       ctx.strokeStyle = col;
       ctx.lineWidth   = 1.5;
       ctx.globalAlpha = 0.6;
@@ -1076,12 +946,6 @@ function setConnStatus(live) {
   welcomeDot.classList.toggle('live',  live);
   welcomeDot.classList.toggle('error', !live);
   welcomeConnTxt.textContent = live ? 'Glove connected!' : 'Connecting to glove…';
-
-  connectDot.classList.toggle('live',  live);
-  connectDot.classList.toggle('error', !live);
-  connectConnTxt.textContent = live ? 'Glove connected!' : 'Waiting for connection…';
-
-  if (live) onConnected();
 }
 
 function connectWS() {
@@ -1093,16 +957,9 @@ function connectWS() {
     let d;
     try { d = JSON.parse(e.data); } catch { return; }
     hasData = true;
-    if (d.enc1     !== undefined) curE1     = d.enc1;
-    if (d.enc2     !== undefined) curE2     = d.enc2;
-    if (d.button   !== undefined) {
-      prevButton = curButton;
-      curButton  = d.button;
-      // Falling edge (1→0) = button pressed
-      if (prevButton === 1 && curButton === 0) {
-        onButtonDown();
-      }
-    }
+    if (d.enc1 !== undefined && d.enc1 !== curE1) { curE1 = d.enc1; e1LastChange = performance.now() / 1000; }
+    if (d.enc2 !== undefined && d.enc2 !== curE2) { curE2 = d.enc2; e2LastChange = performance.now() / 1000; }
+    if (d.button !== undefined) curButton = d.button;
   };
 
   ws.onerror = () => {};
@@ -1113,20 +970,11 @@ function schedReconnect() {
   setTimeout(connectWS, 2000);
 }
 
-function onButtonDown() {
-  // Calibration step handler
-  if (!scOpen.style.display  || scOpen.style.display === 'flex') {
-    if (scOpen.style.display === 'flex') { handleCalButton(); return; }
-  }
-  if (scClose.style.display === 'flex') { handleCalButton(); return; }
-  // Game: column 2 input is handled via curButton in processInputs
-}
-
 // ── Init ──────────────────────────────────────────────────────────────────────
 window.addEventListener('resize', resize);
 resize();
 connectWS();
-initWelcome();
+showOverlay();
 
 // Kick off canvas rendering loop even before game starts (draws background)
 requestAnimationFrame(function idle(now) {
